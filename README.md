@@ -34,6 +34,8 @@ In a Claude Code session in your terminal, add this repo as a marketplace, then 
 
 Pick a scope when asked (user scope puts it in every session). The line appears above the prompt right away.
 
+**Installed before the rename?** Until 2026-11-15 this repo was `rogadev/paceline-mod`, so an older install is `paceline@paceline-mod`, from a marketplace named `paceline-mod`. It keeps updating through GitHub's redirect to the new name, so nothing is broken. To point it at the new URL and keep the forecast's history (the plugin's saved data is tied to the marketplace name), replace `https://github.com/rogadev/paceline-mod.git` with `https://github.com/rogadev/paceline.git` in `~/.claude/plugins/known_marketplaces.json` and, if it's there, under `extraKnownMarketplaces` in `~/.claude/settings.json`, then run `claude plugin marketplace update paceline-mod`. Removing the old marketplace and installing `paceline@paceline` fresh also works, but the forecast then starts with no history and takes about a week to learn your hours again.
+
 If you had the Go paceline MCP server (`paceline-mcp`) configured, remove it:
 
 ```
