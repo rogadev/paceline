@@ -9,6 +9,7 @@ import {
   batchAllowed,
   batchKey,
   computeBatch,
+  isAbsoluteHostDir,
   ledgerPath,
   ledgerScriptPath,
   planBatch,
@@ -20,7 +21,34 @@ import {
 } from '../src/batch.ts'
 import { defaultConfig, parseConfig } from '../src/config.ts'
 import { isActivity, migrateActivity, recordActivity } from '../src/forecast.ts'
-import { absoluteDir, branchIn, findRepo, mayWriteRepo, readHead, resolveRef, type GitFs, type Repo } from '../src/gitinfo.ts'
+import {
+  absoluteDir,
+  branchIn,
+  commonDir,
+  findRepo,
+  mayWriteRepo,
+  readHead,
+  resolveRef,
+  type GitFs,
+  type Repo,
+} from '../src/gitinfo.ts'
+import {
+  DEBOUNCE_MS,
+  GH_ENV,
+  GH_TIMEOUT_MS,
+  finishIssues,
+  initialIssuesFlow,
+  isIssueAction,
+  isIssueCount,
+  issuesArgv,
+  issuesStoreKey,
+  originRepo,
+  parseIssueCount,
+  planIssues,
+  requestIssues,
+  type GitHubRepo,
+  type IssuesFlow,
+} from '../src/issues.ts'
 import {
   ACTIVITY_KEY,
   LEGACY_ACTIVITY_KEY,
@@ -60,6 +88,7 @@ const MAX_SNAPSHOT_BYTES = 4096
 // can be large, up to the 4 MiB `$.fs.read` accepts.
 const MAX_GIT_FILE_BYTES = 4096
 const MAX_PACKED_REFS_BYTES = 4 * 1024 * 1024
+const MAX_GIT_CONFIG_BYTES = 64 * 1024
 const DEBUG_TOOL = 'mcp__paceline__get_forecast_debug'
 const DEBUG_COMMAND = 'paceline-debug'
 // Each batch git call gets this long before it is killed.
@@ -76,6 +105,9 @@ let again = false
 // `planBatch` and `acceptResult` in src/batch.ts decide every change. A refresh
 // never waits on git.
 let batchFlow: BatchFlow = { cache: null, pending: null, wanted: null }
+// When the open-issues segment fetches; `planIssues` in src/issues.ts decides
+// every change. The count itself lives in `$.store`, shared by every session.
+let issuesFlow: IssuesFlow = initialIssuesFlow()
 // The tools this session registered, by short name. `session.start` refills it
 // after a reload, and a /clear keeps it. A call to a tool missing here belongs
 // to a paceline MCP server, so its hook passes the call on.
@@ -210,6 +242,62 @@ function currentBatch($: EngineInterface, refs: BatchRefs | null, nowMs: number,
   return plan.draw
 }
 
+/** Finds the GitHub repository the work tree's `origin` remote points to, from its git config. */
+async function readGitHubRepo($: EngineInterface, fs: GitFs, gitDir: string): Promise<GitHubRepo | null> {
+  const text = await readSmall($, `${await commonDir(fs, gitDir)}/config`, MAX_GIT_CONFIG_BYTES)
+  return text === null ? null : originRepo(text)
+}
+
+/**
+ * Gets the open-issue count to draw now, from the store, starting a
+ * background fetch when `planIssues` says to. With `github` null (the segment
+ * is off or the repository isn't on GitHub), it draws nothing.
+ */
+async function currentIssues(
+  $: EngineInterface,
+  github: GitHubRepo | null,
+  nowMs: number,
+  ghCwd: string,
+): Promise<number | null> {
+  const key = github === null ? null : issuesStoreKey(github)
+  const stored = key === null ? undefined : await $.store.get(key)
+  const count = isIssueCount(stored) ? stored : null
+  const plan = planIssues(issuesFlow, key, count, nowMs)
+  issuesFlow = plan.next
+  if (plan.start && github !== null && key !== null) void updateIssues($, github, key, ghCwd)
+  return count?.count ?? null
+}
+
+/**
+ * Asks GitHub for the repository's open-issue count with one `gh` call, saves
+ * it for every session, and redraws. Never rejects: a failure (no `gh`, not
+ * signed in, no access, a timeout) is logged and leaves the stored count.
+ *
+ * `cwd` is the Claude config folder, so a `gh` executable committed to a
+ * repository can't be found ahead of the real one.
+ */
+async function updateIssues($: EngineInterface, github: GitHubRepo, key: string, cwd: string): Promise<void> {
+  try {
+    const result = await $.process.run(['gh', ...issuesArgv(github)], { cwd, env: GH_ENV, timeoutMs: GH_TIMEOUT_MS })
+    const count = result.exitCode === 0 ? parseIssueCount(result.stdout) : null
+    if (count === null) {
+      $.ui.log(`paceline: gh found no issue count (exit ${result.exitCode})`, { to: 'debug' })
+    } else {
+      await $.store.set(key, { count, atMs: await $.clock.now() })
+    }
+  } catch (err) {
+    $.ui.log(`paceline: gh failed: ${String(err)}`, { to: 'debug' })
+  }
+  issuesFlow = finishIssues(issuesFlow)
+  void refresh($)
+}
+
+/** Asks for an open-issue recheck once a burst of issue actions has settled. */
+function noteIssueAction($: EngineInterface): void {
+  issuesFlow = requestIssues(issuesFlow)
+  $.clock.after(DEBOUNCE_MS, () => void refresh($))
+}
+
 /** Gives gitinfo its file reads. */
 function gitFsOf($: EngineInterface): GitFs {
   return { kind: path => kindOf($, path), read: path => readGitFile($, path) }
@@ -280,18 +368,21 @@ async function liveLine($: EngineInterface): Promise<Line> {
       $.env.get('GIT_DIR'),
       $.env.get('GIT_WORK_TREE'),
     ])
-  // Parsed before the repository reads, so the loop or batch segment turned off costs no reads, and the batch
-  // turned off starts no git.
+  // Parsed before the repository reads, so the loop, batch, or issues segment turned off costs no reads, the
+  // batch turned off starts no git, and the issues segment turned off starts no gh.
   const config = configText === null ? defaultConfig() : parseConfig(configText)
   const gitDir = repo?.gitDir ?? ''
   const allowed = batchAllowed(config.segments.batch, { gitDir: hostGitDir, workTree: hostWorkTree, userProfile }, dir)
-  const [branch, run, loop, batchRefs] = await Promise.all([
+  const issuesOn = config.segments.issues && repo !== null && isAbsoluteHostDir(dir, userProfile)
+  const [branch, run, loop, batchRefs, github] = await Promise.all([
     branchIn(fs, gitDir),
     loadProgress($, gitDir, sessionId),
     config.segments.loop ? loadLoop($, gitDir) : null,
     allowed && repo !== null ? readBatchRefs($, fs, repo) : null,
+    issuesOn ? readGitHubRepo($, fs, gitDir) : null,
   ])
   const batch = currentBatch($, batchRefs, nowMs, dir)
+  const issues = await currentIssues($, github, nowMs, dir)
 
   const { snapshot, source: snapshotSource } = day
   const recorded = recordActivity(
@@ -309,6 +400,7 @@ async function liveLine($: EngineInterface): Promise<Line> {
     run,
     loop,
     batch,
+    issues,
     activity: recorded.activity,
     nowMs,
     previous: lastPick,
@@ -563,11 +655,13 @@ export const register: Register = on => {
 
   // An agent reported progress to a paceline MCP server: redraw the bar now
   // rather than on the timer. The progress tools this mod serves redraw from
-  // their own hooks.
+  // their own hooks. A call that may have opened, closed, or searched issues
+  // asks for an open-issue recheck.
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     const tool = String(e.tool)
     if (tool.startsWith(`${TOOL_PREFIX}progress_`) && !served.has(tool.slice(TOOL_PREFIX.length))) void refresh($)
+    if (isIssueAction(tool, (e as { command?: unknown }).command)) noteIssueAction($)
     return result
   }).catch(($, e, next) => next(e))
 

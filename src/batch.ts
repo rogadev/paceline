@@ -270,20 +270,29 @@ export type GitHost = {
 const WINDOWS_ABSOLUTE = /^(?:[A-Za-z]:\/|\/\/[^/]+\/[^/])/
 
 /**
- * Checks whether the batch segment may run git: its toggle is on, the host
- * sets neither `GIT_DIR` nor `GIT_WORK_TREE` (git would follow them instead of
- * the work tree), and `configDir`, git's working folder, is absolute.
+ * Checks whether `dir` is absolute on this host, so a process started there
+ * can't pick up an executable from a folder a repository controls.
  *
  * A drive-letter or UNC path is absolute on any host. A path rooted at `/` is
  * absolute only off Windows: on Windows it is relative to the current drive.
  * The engine doesn't say which platform it runs on, so a set `USERPROFILE`,
  * which Windows always sets, stands in for it.
  */
+export function isAbsoluteHostDir(dir: string, userProfile: string | undefined): boolean {
+  const d = dir.replaceAll('\\', '/')
+  if (WINDOWS_ABSOLUTE.test(d)) return true
+  return userProfile === undefined && d.startsWith('/') && !d.startsWith('//')
+}
+
+/**
+ * Checks whether the batch segment may run git: its toggle is on, the host
+ * sets neither `GIT_DIR` nor `GIT_WORK_TREE` (git would follow them instead of
+ * the work tree), and `configDir`, git's working folder, is absolute (see
+ * {@link isAbsoluteHostDir}).
+ */
 export function batchAllowed(on: boolean, host: GitHost, configDir: string): boolean {
   if (!on || host.gitDir !== undefined || host.workTree !== undefined) return false
-  const dir = configDir.replaceAll('\\', '/')
-  if (WINDOWS_ABSOLUTE.test(dir)) return true
-  return host.userProfile === undefined && dir.startsWith('/') && !dir.startsWith('//')
+  return isAbsoluteHostDir(configDir, host.userProfile)
 }
 
 /** The batch cache and the keys the background update is coordinated by. */

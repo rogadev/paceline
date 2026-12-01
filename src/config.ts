@@ -4,6 +4,8 @@
  * so a malformed file degrades to the defaults instead of breaking the line.
  */
 
+import { DEFAULT_ISSUES_FORMAT, parseIssuesFormat } from './issues.ts'
+
 /** The segments that can be turned off. */
 export type Segments = {
   model: boolean
@@ -22,6 +24,8 @@ export type Segments = {
   loop: boolean
   /** The dev -> main review batch. Only the mod draws it; the Go paceline ignores the key. */
   batch: boolean
+  /** The GitHub repository's open-issue count. Only the mod draws it; the Go paceline ignores the key. */
+  issues: boolean
 }
 
 /** Per usage segment, whether it counts down what's left instead of up. */
@@ -52,6 +56,8 @@ export type Config = {
    * ignores this key.
    */
   limits: 'auto' | 'both'
+  /** The open-issues segment's text, `%n` standing for the count. The Go paceline ignores this key. */
+  issuesFormat: string
 }
 
 /** Returns the built-in configuration. */
@@ -72,6 +78,7 @@ export function defaultConfig(): Config {
       progress: true,
       loop: true,
       batch: true,
+      issues: true,
     },
     thresholds: { headroomGreen: 30, headroomYellow: 15, contextWarn: 70, contextCritical: 85 },
     countDown: { session: false, week: false, today: false },
@@ -79,6 +86,7 @@ export function defaultConfig(): Config {
     projectSlots: {},
     verbose: false,
     limits: 'auto',
+    issuesFormat: DEFAULT_ISSUES_FORMAT,
   }
 }
 
@@ -132,6 +140,8 @@ export function mergeConfig(doc: unknown): Config {
   if (verbose !== undefined) c.verbose = verbose
 
   if (doc.limits === 'auto' || doc.limits === 'both') c.limits = doc.limits
+
+  c.issuesFormat = parseIssuesFormat(doc.issuesFormat) ?? c.issuesFormat
   return c
 }
 
