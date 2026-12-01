@@ -156,6 +156,8 @@ export type LiveState = {
   loop: LoopFile | null
   /** The repository's dev -> main review batch, or null when the segment doesn't apply or isn't known yet. */
   batch: BatchState | null
+  /** The open issues on the session's GitHub repository, or null when the segment doesn't apply or no count is known. */
+  issues: number | null
   activity: Activity | null
   nowMs: number
   /** The limit the forecast picked last time, so a near tie doesn't flip it. */
@@ -199,6 +201,7 @@ export function renderLive(
     progress: () => state.run,
     loop: () => state.loop,
     batch: () => state.batch,
+    issues: () => state.issues,
     compact: true,
     limits: pick ?? undefined,
   })

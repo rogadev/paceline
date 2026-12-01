@@ -56,6 +56,7 @@ To hide the line for a while, click the `[-]` at the right end of the band, or p
 | Segment | Example | Shows |
 |---|---|---|
 | Project | `paceline (dev)` | The folder, in a color unique to the project, and the git branch. Always first. |
+| Open issues | `12 open` | How many issues are open on the repository's GitHub `origin`, when `gh` is installed and signed in. See [Open issues](#open-issues). |
 | Model | `Opus 5.5` | The model. |
 | Effort | `high` | The effort level, only when it's above `low` or `medium`. Verbose: `high effort`. |
 | Fast mode | `fast mode` | Only while fast mode is on. |
@@ -124,7 +125,7 @@ If you use an API key instead of a subscription, Claude Code reports no rate lim
 
 - **It draws above the prompt**, in the band mods share, not in the status line under it. A plugin can't set your status line, so the two can run side by side.
 - **A compact layout.** It puts the project ahead of the model, shows effort as the bare level, `high`, instead of `high effort`, and says when a limit [runs out early](#run-out-warnings). Otherwise, today and the week are the Go line's segments, byte for byte.
-- **Two segments of its own.** The [loop and batch](#loop-and-batch) segments sit after the others, before the duration, and only the mod draws them.
+- **Three segments of its own.** The [open-issue count](#open-issues) sits right after the project, and the [loop and batch](#loop-and-batch) segments sit after the others, before the duration. Only the mod draws them.
 - **No prompt-cache warning yet.** The mods API doesn't report when the prompt cache expires, so the `cache cold` segment never shows.
 - **Effort** comes from the latest turn. Until the first tool call or reply in a session, it falls back to the `effortLevel` for the session's model under `modelSettings` in your settings, then to the global `effortLevel`.
 - **Fast mode** is read from the `fastMode` key in your settings, which may not match every way fast mode can be turned on.
@@ -141,17 +142,19 @@ paceline reads the same `~/.claude/paceline.json` (or `$CLAUDE_CONFIG_DIR/paceli
   "quietEfforts": ["low", "medium"],
   "projectSlots": { "website": 4 },
   "verbose": false,
-  "limits": "auto"
+  "limits": "auto",
+  "issuesFormat": "%n open"
 }
 ```
 
-- `segments`: turn any segment on or off: `model`, `effort`, `fastMode`, `project`, `branch`, `session`, `week`, `today`, `context`, `cache`, `duration`, `progress`, `loop`, `batch`. Every segment is on by default except `session`. The Go paceline ignores `loop` and `batch`.
+- `segments`: turn any segment on or off: `model`, `effort`, `fastMode`, `project`, `branch`, `session`, `week`, `today`, `context`, `cache`, `duration`, `progress`, `loop`, `batch`, `issues`. Every segment is on by default except `session`. The Go paceline ignores `loop`, `batch`, and `issues`.
 - `thresholds`: percentages where colors change from green to yellow to red, and where the context warning appears. `headroomGreen` and `headroomYellow` count what's left of a limit.
 - `countDirection`: `"up"` or `"down"` for `session`, `week`, and `today`, each on its own. `"down"` counts what's left: today reads `6/14 left`, and past the budget, how far over (`3 over/14`); the week reads `w 57/100 left`. The bar is the same either way.
 - `quietEfforts`: effort levels that don't need a label.
 - `projectSlots`: pin a project to a color slot from 0 to 11.
 - `verbose`: spell out the labels (`week 43/100`, `high effort`) instead of one letter or a bare level (`w 43/100`, `high`).
 - `limits`: `"auto"`, the default, warns of a limit forecast to run out before it resets; `"both"` skips the forecast, so the days left and the session's reset time never change to `out ~`. The Go paceline ignores this key.
+- `issuesFormat`: the [open-issue](#open-issues) segment's text, with `%n` where the count goes: `"%n issues"` reads `12 issues`, and `"still %n issues open"` reads `still 12 issues open`. Up to 40 characters. A value without `%n` is ignored. The Go paceline ignores this key.
 
 The mod reads the file on every refresh, so a change shows within 15 seconds. A key with the wrong type or range is ignored, and a file that isn't valid JSON gives the defaults.
 
@@ -247,18 +250,30 @@ loop ▰▰▰▰▰ ✓ done           finished; hidden 30 minutes later
 
 The lead counts the distinct issues the batch's commits reference with `refs`, `closes`, `fixes`, or `resolves #N`, or the commits when none do. Working this out takes `git`, so the mod runs it only in such repos, and only when HEAD, `origin/main`, or the ledger changes. It runs in the background, so the segment can appear a moment after the rest of the line.
 
+## Open issues
+
+Right after the project, the line shows how many issues are open on the repository's GitHub `origin`, as `12 open` in dim text. Pull requests aren't counted. Change the words with [`issuesFormat`](#configuration), or turn the segment off with `"segments": { "issues": false }`.
+
+The count comes from one `gh api graphql` call, so it needs the [GitHub CLI](https://cli.github.com/) installed and signed in (`gh auth login`). Without it, or outside a repository whose `origin` is on github.com, the segment doesn't show. The mod asks GitHub only:
+
+- **When a session starts in the repository**, unless another session fetched the count in the last 10 minutes.
+- **After a tool call that can change the count:** a shell command running `gh issue close`, `create`, `reopen`, `delete`, `transfer`, `list`, or `status`, `gh search issues`, or `gh pr merge`, or a GitHub MCP server's issue or merge tool. It waits 5 seconds and asks at most once every 30 seconds, so closing ten issues in a row costs one or two calls.
+
+It never polls on a timer. Every session on your machine shares the last count per repository, so a count one session fetches shows in the others within 15 seconds. An issue closed in the browser, or by someone else, shows at the next session start or the next issue action. The segment costs no model tokens: the band is drawn by Claude Code, not sent to the model.
+
 ## What the mod can reach
 
 A mod runs inside Claude Code with your permissions, so here is everything this one does. `claude plugin validate` on this folder lists the same calls.
 
 - **Reads** your session's usage figures, model, working folder, and settings through the mods API.
-- **Reads** `paceline.json` and `paceline-day.json` in your Claude config folder, and, in the repository you're working in, `.git/HEAD`, its branch and `origin/main` refs (and `packed-refs`), `.git/paceline/progress*.json`, and `.git/orc-loop/state.json`. In a repo that keeps a deep-review ledger, it also checks that `.claude/skills/deep-review/scripts/ledger.mjs` exists and reads `tmp/reviews/ledger.jsonl`.
+- **Reads** `paceline.json` and `paceline-day.json` in your Claude config folder, and, in the repository you're working in, `.git/HEAD`, its branch and `origin/main` refs (and `packed-refs`), `.git/paceline/progress*.json`, `.git/orc-loop/state.json`, and, for the open-issue count, `.git/config`. In a repo that keeps a deep-review ledger, it also checks that `.claude/skills/deep-review/scripts/ledger.mjs` exists and reads `tmp/reviews/ledger.jsonl`.
 - **Reads** the environment variables `CLAUDE_CONFIG_DIR`, `USERPROFILE`, and `HOME`, only to find your Claude config folder, and `GIT_DIR` and `GIT_WORK_TREE`, only to skip the batch segment when either is set.
 - **Writes** `.git/paceline/progress-<session id>.json` (or `progress.json` when the session has no id), only when an agent calls one of the progress tools.
-- **Writes** two values to its own plugin store: today's budget anchor, and which hours of the last 14 days your usage went up in, for the forecast.
-- **Watches** tool calls and turns only to notice progress updates and the effort level, and answers calls to its own tools. It never changes, blocks, or approves any other tool call.
-- **Starts** `git merge-base`, `git log`, and `git rev-list` only for the batch segment: only in repos that keep a deep-review ledger, off `main`, with a 1.5-second timeout each, repository hooks off, and only when HEAD, `origin/main`, or the ledger changed. A call that times out or won't start is tried again a minute later. With `segments.batch` off, it starts no processes at all. The reasoning is in [docs/notes.md](docs/notes.md#running-git-for-the-batch-segment).
-- It makes no network requests and calls no model.
+- **Writes** to its own plugin store: today's budget anchor, which hours of the last 14 days your usage went up in, for the forecast, and the last open-issue count of each GitHub repository you work in.
+- **Watches** tool calls and turns only to notice progress updates, the effort level, and issue actions, and answers calls to its own tools. It never changes, blocks, or approves any other tool call.
+- **Starts** `git merge-base`, `git log`, and `git rev-list` only for the batch segment: only in repos that keep a deep-review ledger, off `main`, with a 1.5-second timeout each, repository hooks off, and only when HEAD, `origin/main`, or the ledger changed. A call that times out or won't start is tried again a minute later. With `segments.batch` off, it starts no git. The reasoning is in [docs/notes.md](docs/notes.md#running-git-for-the-batch-segment).
+- **Starts** `gh api graphql` for the open-issue count, only in a repository whose `origin` is on github.com, at the times [Open issues](#open-issues) lists, with a 5-second timeout. That call is the mod's only network traffic, and it goes through your own `gh` login. With `segments.issues` off, it never starts `gh`. The reasoning is in [docs/notes.md](docs/notes.md#running-gh-for-the-open-issue-count).
+- It calls no model.
 
 Text from outside paceline (folder names, branch names, model names, and progress labels) is stripped of control characters, zero-width characters, and bidi overrides before it's drawn.
 

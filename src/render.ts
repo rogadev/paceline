@@ -11,6 +11,7 @@
 import { batchSegment, type BatchState } from './batch.ts'
 import { headroomLevel, projectSlot, slotColor, type RGB } from './color.ts'
 import type { Config } from './config.ts'
+import { issuesText } from './issues.ts'
 import { loopSegment, type LoopFile } from './loop.ts'
 import { computeBudget, EVEN_PACE, type Budget, type Snapshot } from './pace.ts'
 import type { Payload } from './payload.ts'
@@ -108,11 +109,13 @@ export type RenderContext = {
   loop?: () => LoopFile | null
   /** Where the session's dev -> main batch stands in review, or null. Only the compact layout draws it. */
   batch?: () => BatchState | null
+  /** The open issues on the session's GitHub repository, or null. Only the compact layout draws it. */
+  issues?: () => number | null
   /**
    * When set, the line uses the mod's compact layout: the project ahead of the
-   * model, effort as the bare level, a limit's run-out time when the forecast
-   * says it runs out before it resets, and the loop and batch segments before
-   * the duration. Absent, the line is the Go paceline's, byte for byte.
+   * model, the open-issue count after the project, effort as the bare level, a
+   * limit's run-out time when the forecast says it runs out before it resets,
+   * and the loop and batch segments before the duration. Absent, the line is the Go paceline's, byte for byte.
    */
   compact?: boolean
   /**
@@ -144,6 +147,7 @@ type Part =
   | 'progress'
   | 'loop'
   | 'batch'
+  | 'issues'
   | 'duration'
 
 const GO_ORDER: readonly Part[] = [
@@ -162,6 +166,7 @@ const GO_ORDER: readonly Part[] = [
 
 const COMPACT_ORDER: readonly Part[] = [
   'project',
+  'issues',
   'model',
   'effort',
   'fastMode',
@@ -230,6 +235,7 @@ export function render(p: Payload, ctx: RenderContext): Line {
     progress: on.progress ? present(progress(p, ctx)) : [],
     loop: on.loop ? present(loop(ctx)) : [],
     batch: on.batch ? present(batch(ctx)) : [],
+    issues: on.issues ? present(issues(ctx)) : [],
     duration: on.duration ? present(elapsed(p)) : [],
   }
   return (ctx.compact ? COMPACT_ORDER : GO_ORDER).flatMap(part => parts[part])
@@ -469,6 +475,11 @@ function loop(ctx: RenderContext): Segment | null {
 function batch(ctx: RenderContext): Segment | null {
   const state = ctx.batch?.()
   return state ? batchSegment(state) : null
+}
+
+function issues(ctx: RenderContext): Segment | null {
+  const count = ctx.issues?.()
+  return count === null || count === undefined ? null : [span(issuesText(ctx.config.issuesFormat, count), 'dim')]
 }
 
 // Duration comes last in both layouts, so it sits at the right edge.

@@ -280,6 +280,30 @@ describe('compact layout', () => {
     })
   })
 
+  describe('open issues', () => {
+    const inputs: Partial<RenderContext> = { issues: () => 12 }
+
+    test('sits right after the project, dim', () => {
+      expect(text(compact({}, defaultConfig(), undefined, inputs))).toBe(
+        [HEAD[0], '12 open', ...HEAD.slice(1), TODAY, ...WEEK, '59m'].join(DOT),
+      )
+      expect(compact({}, defaultConfig(), undefined, inputs)[1]).toEqual([{ text: '12 open', tone: 'dim' }])
+    })
+
+    test('draws nothing with no count, or with its toggle off', () => {
+      const none: Partial<RenderContext> = { issues: () => null }
+      expect(text(compact({}, defaultConfig(), undefined, none))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
+      const off = defaultConfig()
+      off.segments.issues = false
+      expect(text(compact({}, off, undefined, inputs))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
+    })
+
+    test('the Go layout never draws it', () => {
+      const ctx = { nowMs: NOW, zone: 'utc' as const, config: defaultConfig(), readSnapshot: () => SNAPSHOT }
+      expect(toAnsi(render(payload(), { ...ctx, ...inputs }))).toBe(toAnsi(render(payload(), ctx)))
+    })
+  })
+
   test('the Go layout ignores a pick', () => {
     const ctx = { nowMs: NOW, zone: 'utc' as const, config: defaultConfig(), readSnapshot: () => SNAPSHOT }
     const pick: LimitPick = { show: 'week', outAt: sec('2026-10-08T21:40:00Z') }

@@ -54,6 +54,24 @@ describe('config', () => {
     expect(c.segments.loop).toBe(true)
   })
 
+  test('turns the issues segment on by default, with its own key and text', () => {
+    expect(defaultConfig().segments.issues).toBe(true)
+    expect(defaultConfig().issuesFormat).toBe('%n open')
+    expect(parseConfig('{"segments": {"issues": false}}').segments.issues).toBe(false)
+    expect(parseConfig('{"issuesFormat": "still %n issues open"}').issuesFormat).toBe('still %n issues open')
+  })
+
+  test('an issuesFormat without %n, of the wrong type, or cut short of %n keeps the default', () => {
+    expect(parseConfig('{"issuesFormat": "issues"}').issuesFormat).toBe('%n open')
+    expect(parseConfig('{"issuesFormat": 12}').issuesFormat).toBe('%n open')
+    expect(parseConfig(JSON.stringify({ issuesFormat: 'x'.repeat(45) + '%n' })).issuesFormat).toBe('%n open')
+  })
+
+  test('an issuesFormat loses control characters and is capped at 40 characters', () => {
+    expect(parseConfig(JSON.stringify({ issuesFormat: '%n\u001b[31m open' })).issuesFormat).toBe('%n[31m open')
+    expect(parseConfig(JSON.stringify({ issuesFormat: '%n ' + 'y'.repeat(50) })).issuesFormat).toHaveLength(40)
+  })
+
   test('a broken file or a section of the wrong type gives the defaults', () => {
     expect(parseConfig('{not json')).toEqual(defaultConfig())
     expect(parseConfig('{"segments": 5, "verbose": true}')).toEqual(defaultConfig())
@@ -134,7 +152,7 @@ describe('live adapter', () => {
     expect(toLimit(undefined)).toBe(undefined)
   })
 
-  const state = { snapshot: null, branch: 'dev', run: null, activity: null, nowMs, batch: null, loop: null }
+  const state = { snapshot: null, branch: 'dev', run: null, activity: null, nowMs, batch: null, loop: null, issues: null }
 
   describe('effort from a hook event', () => {
     test("a tool event's effort level is recorded", () => {
@@ -198,6 +216,18 @@ describe('live adapter', () => {
     expect(plain.endsWith(' \u00b7 ctx 72% \u00b7 16m')).toBe(true)
     expect(plain.includes('loop')).toBe(false)
     expect(plain.includes('issues')).toBe(false)
+  })
+
+  test('draws the open-issue count after the project, in the configured text', () => {
+    const drawn = (issues: number | null, config = defaultConfig()) =>
+      toAnsi(renderLive(toPayload(figures), config, { ...state, issues }).line, true)
+    const project = drawn(null).split(' \u00b7 ')[0]
+    expect(drawn(12).startsWith(`${project} \u00b7 12 open \u00b7 `)).toBe(true)
+    expect(drawn(0).startsWith(`${project} \u00b7 0 open \u00b7 `)).toBe(true)
+    const custom = parseConfig('{"issuesFormat": "%n issues"}')
+    expect(drawn(3, custom).includes(' \u00b7 3 issues \u00b7 ')).toBe(true)
+    const off = parseConfig('{"segments": {"issues": false}}')
+    expect(drawn(12, off)).toBe(drawn(null))
   })
 
   test('renders the whole line, compact, and anchors today', () => {
