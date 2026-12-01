@@ -50,7 +50,7 @@ The Go paceline reads the status line JSON on stdin. The mod rebuilds the same p
 - `claude plugin validate` follows `$` only into functions declared at the top level of the hooks module: never across an import, and never into an arbitrary closure. This is why every `$` call is in `hooks/register.ts`.
 - A hook on an event that can refuse something (`tool.call`, `classic.*`, and others) is listed as a gating hook. Watch-only hooks there get `.catch(($, e, next) => next(e))`.
 - `$.fs.read` rejects files over 4 MiB. Stat first and cap smaller files yourself.
-- `$.store` is one JSON file per plugin under `~/.claude/plugins/store/`, shared by every session on the machine; a get then set isn't atomic. `$.state` holds values for the session, survives hot reloads, redraws its readers when written, and resets on `/clear`, `/resume`, and `/branch`.
+- `$.store` is one JSON file per plugin under `~/.claude/plugins/store/`, shared by every session on the machine; a get then set isn't atomic. The file is per install, not per plugin name: seen on 2026-12-01, a dev-mods or `--plugin-dir` copy writes `paceline_inline-<hash>.json` while the marketplace copy writes `paceline_<marketplace>-<hash>.json`, so a live-test copy never sees the installed copy's anchor, history, or issue counts, and the reverse. `$.state` holds values for the session, survives hot reloads, redraws its readers when written, and resets on `/clear`, `/resume`, and `/branch`.
 - Test environment: `claude plugin test` runs `*.test.ts` files with `test`, `expect`, and `describe` from `claude-code/testing`. Local time and `Intl` work there; fs, network, and processes don't.
 
 ## Running git for the batch segment
