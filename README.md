@@ -289,13 +289,18 @@ src/                the line itself: pace math, rendering, config, git, progress
 test/               tests, and the Go paceline's fixtures copied as TypeScript
 ```
 
-Run a session with your working copy loaded:
+Run your working copy as your installed paceline. Claude Code reads a plugin from a local-folder marketplace straight from that folder, so an edit shows in the next session you start, or in an open one after `/reload-plugins`, with no release in between:
 
 ```sh
-claude --plugin-dir ./paceline
+claude plugin uninstall paceline@paceline           # if you installed it from GitHub
+claude plugin marketplace remove paceline
+claude plugin marketplace add /path/to/your/clone
+claude plugin install paceline@paceline
 ```
 
-If you also have paceline installed from the marketplace, that session loads the mod twice and can draw two bands. Disable the installed copy in `/plugin` while you test, then turn it back on.
+The plugin stays `paceline@paceline`, so its saved data, the forecast's history included, carries over. From then on every session runs whatever is in your working copy, unfinished edits too. To go back to releases, remove the marketplace and add `rogadev/paceline` again.
+
+For a one-off check, `claude --plugin-dir ./paceline` loads the working copy into a single session. That copy keeps its own saved data, so the forecast starts with no history, and next to an installed paceline it loads the mod twice and can draw two bands.
 
 Check it:
 

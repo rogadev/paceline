@@ -52,11 +52,12 @@ Run all three before every commit.
 
 The user judges changes by seeing them, so try every change live before committing:
 
-1. Load the repo in a session, either with `claude --plugin-dir ~/Documents/GitHub/paceline`, or by linking the repo into the current session's mods folder (Windows: `New-Item -ItemType Junction -Path <dev-mods>/<session>/paceline -Target <repo>`). The `plugin-authoring` skill names that folder.
-   - A link does nothing until the `plugin-authoring` skill has loaded in that session and the user has answered "Enable for this session" to its hot-reloading question. Load the skill first, then make the link.
-   - If the session also has `paceline@paceline` installed from the marketplace, it loads the mod twice and can draw two bands. Disable the installed copy for that session, or test in one without it.
-2. With hot reloading on, the mod reloads when a turn that edited it ends. A failed hook or a refused tree shows as a dim line in the transcript naming `paceline`.
+1. On the user's machine, the installed paceline (`paceline@paceline`) comes from a local-folder marketplace that points at this repo, so Claude Code reads it straight from the working tree (`claude plugin list --json` shows `readFromFolder`). Save the change, then have the user open a new window or run `/reload-plugins` in an open one. No push, release, or version bump is needed.
+   - Every window the user opens runs the working tree, so never leave it broken at the end of a turn, and mind which branch is checked out.
+2. A failed hook or a refused tree shows as a dim line in the transcript naming `paceline`.
 3. Show the user, and commit only after they approve.
+
+`claude --plugin-dir` and a link in a session's dev-mods folder also load the repo, but as a second copy (`paceline@inline`) with its own `$.store`: the forecast has no history there, and next to the installed copy the band can draw twice. Use them only on a machine without the folder install. A dev-mods link does nothing until the `plugin-authoring` skill has loaded in that session and the user has answered "Enable for this session" to its hot-reloading question.
 
 ## Git and release
 
@@ -64,4 +65,4 @@ The user judges changes by seeing them, so try every change live before committi
 - Conventional commit subjects (`feat:`, `fix:`, `docs:`, `test:`) that name the change, not the process. No attribution lines.
 - The version is in `.claude-plugin/plugin.json`. A user on a marketplace install gets a new version only when it changes, so bump it with every release.
 - CI (`.github/workflows/ci.yml`) runs `claude plugin validate` and `claude plugin test`, and on a pull request fails when `src/`, `hooks/`, or the manifests changed without a new version. It skips `tsc`, which needs the engine's generated types. The `ci-ok` job is the one check to require on `main`.
-- Releasing: merge to `main` with a bumped version. `/release` (`.claude/skills/release/`) does it end to end when the user types it: the bump, the global `/ship`, and updating the local install. `.github/workflows/release.yml` tags `v<version>` and creates a GitHub release with generated notes when that tag doesn't exist yet. Marketplace installs see the update from the version in `plugin.json`, not from the tag.
+- Releasing: merge to `main` with a bumped version. `/release` (`.claude/skills/release/`) does it end to end when the user types it: the bump, the global `/ship`, and updating the local install when it comes from GitHub (a folder install already reads the release). `.github/workflows/release.yml` tags `v<version>` and creates a GitHub release with generated notes when that tag doesn't exist yet. Marketplace installs see the update from the version in `plugin.json`, not from the tag.
