@@ -75,7 +75,7 @@ describe('config', () => {
   test('the band defaults to the compact preset', () => {
     const c = defaultConfig()
     expect(c.preset).toBe('compact')
-    expect(c.usage).toBe('T {today.bar} {today} / {budget}  W {week.bar} {week}[  S {session.bar} {session}][  {out}]')
+    expect(c.usage).toBe('{bar} T {today} / {budget}  W {week}[  S {session}][  {out}]')
     expect(c.line).toEqual([
       'project',
       'issues',
@@ -333,12 +333,11 @@ describe('live adapter', () => {
     // closer to 100%.
     expect(pick).toEqual({ show: 'session' })
     // Today's budget depends on the local time of day, which follows the time
-    // zone the test runs in, so it is matched rather than spelled out. Nothing
-    // is spent today; the week (4%) and the session (16%) fill 0 and 2 cells.
+    // zone the test runs in, so it and today's bar are matched rather than
+    // spelled out.
     const text = toAnsi(line, true)
-    const gauge = (n: number) => '\u2588'.repeat(n) + '\u2591'.repeat(10 - n)
-    expect(text.replace(/ 0 \/ \d+ /, ' 0 / BUDGET ')).toBe(
-      `techcentral (dev) \u00b7 Opus 5.5 \u00b7 high \u00b7 T ${gauge(0)} 0 / BUDGET  W ${gauge(0)} 4  S ${gauge(2)} 16 \u00b7 ctx 72% \u00b7 16m`,
+    expect(text.replace(/\u2595\S*/, 'BAR').replace(/ 0 \/ \d+ /, ' 0 / BUDGET ')).toBe(
+      'techcentral (dev) \u00b7 Opus 5.5 \u00b7 high \u00b7 BAR T 0 / BUDGET  W 4  S 16 \u00b7 ctx 72% \u00b7 16m',
     )
   })
 
@@ -353,7 +352,7 @@ describe('live adapter', () => {
     config.limits = 'both'
     const { line, pick } = renderLive(toPayload(figures), config, state)
     expect(pick).toBe(null)
-    expect(toAnsi(line, true)).toMatch(/ \u00b7 T [\u2588\u2591]{10} 0 \/ \d+  W [\u2588\u2591]{10} 4  S [\u2588\u2591]{10} 16 \u00b7 /)
+    expect(toAnsi(line, true)).toMatch(/ \u00b7 \u2595\S* T 0 \/ \d+  W 4  S 16 \u00b7 /)
   })
 
   test('a week forecast to run out says when, at the end of the usage segment', () => {
@@ -383,7 +382,7 @@ describe('live adapter', () => {
     const { line, pick } = renderLive(p, defaultConfig(), { ...state, nowMs: now, snapshot, activity })
     expect(pick?.show).toBe('week')
     expect(pick?.outAt).toBeDefined()
-    const usageSegment = line.find(segment => segment[0].text === 'T ')!
+    const usageSegment = line.find(segment => segment.some(s => s.text === ' T '))!
     const week = usageSegment.findIndex(s => s.text === '60')
     expect(week).toBeGreaterThan(0)
     expect(usageSegment.at(-1)!.text.startsWith('out ~')).toBe(true)

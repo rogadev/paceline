@@ -26,10 +26,12 @@ const SNAPSHOT: Snapshot = { date: '20261007', resetsAt: WEEK_RESET, usedAtStart
 // A ten-cell usage gauge with `n` cells filled.
 const g = (n: number) => BAR.repeat(n) + LIGHT.repeat(10 - n)
 
-// The default (compact) usage segment, and today's bar for the detailed one.
-// Today is 6 of 30 (2 cells), the week 46% (5), and the session 4% (0).
-const USAGE = `T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(0)} 4`
+// Today's bar, which leads the default (compact) usage segment: 24 of
+// today's 30 points left, 10 of them past the daily base of 14. Over budget,
+// 35 of 30 spent: 5 cells of overage, then the 9 drained.
+const OVER_BAR = '\u2595' + BAR.repeat(5) + LIGHT.repeat(9) + '\u2502'
 const TODAY_BAR = '\u2595' + BAR.repeat(14) + '\u2502' + BAR.repeat(10) + '\u258f'
+const USAGE = `${TODAY_BAR} T 6 / 30  W 46  S 4`
 const HEAD = ['paceline (dev)', 'Opus 5.5', 'high']
 
 type Figures = {
@@ -93,32 +95,30 @@ describe('compact layout', () => {
 
   test('today is colored by its share of the budget, the budget is plain, labels are dim', () => {
     expect(compact({})[3]).toEqual([
-      { text: 'T ', tone: 'dim' },
-      { text: BAR.repeat(2), tone: 'green' },
-      { text: LIGHT.repeat(8), tone: 'dim' },
-      { text: ' ', tone: 'dim' },
+      // Today's bar, unlabeled: the budget left in cyan, split by the daily base marker.
+      { text: '\u2595', tone: 'dim' },
+      { text: BAR.repeat(14), tone: 'cyan' },
+      { text: '\u2502', tone: 'plain' },
+      { text: BAR.repeat(10), tone: 'cyan' },
+      { text: '\u258f', tone: 'dim' },
+      { text: ' T ', tone: 'dim' },
       { text: '6', tone: 'green' },
       { text: ' / ', tone: 'dim' },
       { text: '30', tone: 'plain' },
       { text: '  W ', tone: 'dim' },
-      { text: BAR.repeat(5), tone: 'green' },
-      { text: LIGHT.repeat(5), tone: 'dim' },
-      { text: ' ', tone: 'dim' },
       // Two days out, the week figure is bold.
       { text: '46', tone: 'green', bold: true },
       { text: '  S ', tone: 'dim' },
-      { text: LIGHT.repeat(10), tone: 'dim' },
-      { text: ' ', tone: 'dim' },
       { text: '4', tone: 'green' },
     ])
   })
 
   test('over budget, today is red and never equal to the budget', () => {
-    expect(text(compact({ week: 75 })).split(DOT)[3]).toBe(`T ${g(10)} 35 / 30  W ${g(8)} 75  S ${g(0)} 4`)
+    expect(text(compact({ week: 75 })).split(DOT)[3]).toBe(`${OVER_BAR} T 35 / 30  W 75  S 4`)
     const today = (week: number) => compact({ week })[3].find(s => /^\d+$/.test(s.text))
     expect(today(75)).toEqual({ text: '35', tone: 'red' })
-    // Over budget, today's gauge is full and red.
-    expect(compact({ week: 75 })[3][1]).toEqual({ text: BAR.repeat(10), tone: 'red' })
+    // Over budget, the bar's full cells turn red and count the overage.
+    expect(compact({ week: 75 })[3][1]).toEqual({ text: BAR.repeat(5), tone: 'red' })
     // 30.4 points spent rounds to 30, but over budget it shows 31.
     expect(today(70.4)).toEqual({ text: '31', tone: 'red' })
   })
@@ -132,10 +132,10 @@ describe('compact layout', () => {
   })
 
   test('the session shows only when the readings have one, whatever the plan', () => {
-    expect(text(compact({ session: null })).split(DOT)[3]).toBe(`T ${g(2)} 6 / 30  W ${g(5)} 46`)
+    expect(text(compact({ session: null })).split(DOT)[3]).toBe(`${TODAY_BAR} T 6 / 30  W 46`)
     // The old session toggle is off by default; the band shows the reading anyway.
     expect(defaultConfig().segments.session).toBe(false)
-    expect(text(compact({ session: 80 })).split(DOT)[3]).toBe(`T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(8)} 80`)
+    expect(text(compact({ session: 80 })).split(DOT)[3]).toBe(`${TODAY_BAR} T 6 / 30  W 46  S 80`)
     expect(compact({ session: 80 })[3].at(-1)).toEqual({ text: '80', tone: 'yellow' })
   })
 
@@ -229,7 +229,7 @@ describe('compact layout', () => {
     expect(outOf(line('2026-10-07T13:59:00Z'))).toEqual({ text: 'out ~1:45pm', tone: 'red' })
     expect(outOf(line('2026-10-07T13:00:00Z'))).toEqual({ text: 'out ~1pm', tone: 'red' })
     expect(outOf(line('2026-10-07T12:14:59Z'))).toEqual({ text: 'out ~12pm', tone: 'red' })
-    expect(text(line('2026-10-07T13:59:00Z'))).toBe([...HEAD, `T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(8)} 80  out ~1:45pm`, '59m'].join(DOT))
+    expect(text(line('2026-10-07T13:59:00Z'))).toBe([...HEAD, `${TODAY_BAR} T 6 / 30  W 46  S 80  out ~1:45pm`, '59m'].join(DOT))
   })
 
   test('an out time inside the current step shows the exact minute, not a time already passed', () => {
@@ -252,7 +252,7 @@ describe('compact layout', () => {
 
   test('a pick without an out time adds nothing', () => {
     expect(text(compact({ session: 80 }, defaultConfig(), { show: 'session' }))).toBe(
-      [...HEAD, `T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(8)} 80`, '59m'].join(DOT),
+      [...HEAD, `${TODAY_BAR} T 6 / 30  W 46  S 80`, '59m'].join(DOT),
     )
     expect(text(compact({}, defaultConfig(), { show: 'week' }))).toBe([...HEAD, USAGE, '59m'].join(DOT))
   })
@@ -325,7 +325,7 @@ describe('compact layout', () => {
     })
 
     test('decimals: 1 shows tenths', () => {
-      expect(text(compact({ week: 46.4 }, config({ decimals: 1 }))).split(DOT)[3]).toBe(`T ${g(2)} 6.4 / 30.0  W ${g(5)} 46.4  S ${g(0)} 4.0`)
+      expect(text(compact({ week: 46.4 }, config({ decimals: 1 }))).split(DOT)[3]).toBe(`${TODAY_BAR} T 6.4 / 30.0  W 46.4  S 4.0`)
     })
 
     test('clock: 24h writes times as 18:00', () => {
@@ -335,8 +335,9 @@ describe('compact layout', () => {
 
     test('thresholds: yellowAt and redAt, in percent used, move the colors', () => {
       // Today is 20% used: yellow past 10%, red past 15%.
-      expect(compact({}, config({ thresholds: { yellowAt: 10 } }))[3][1].tone).toBe('yellow')
-      expect(compact({}, config({ thresholds: { yellowAt: 10, redAt: 15 } }))[3][1].tone).toBe('red')
+      const today = (c: Config) => compact({}, c)[3].find(s => s.text === '6')?.tone
+      expect(today(config({ thresholds: { yellowAt: 10 } }))).toBe('yellow')
+      expect(today(config({ thresholds: { yellowAt: 10, redAt: 15 } }))).toBe('red')
     })
   })
 

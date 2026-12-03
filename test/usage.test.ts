@@ -181,11 +181,11 @@ describe('get_today_budget agrees with the band', () => {
     { name: 'half-point tie', anchorStart: 42.5, used: 49, resetsAt: WEEK_RESET_ISO, pace: 'up' },
     { name: 'no anchor yet', anchorStart: null, used: 46.5, resetsAt: FRACTIONAL, pace: 'up' },
   ]
-  // The band's usage segment starts with today's gauge, then today's points
-  // spent of the budget ("7 / 21", at least one past the budget once over:
-  // "22 / 21"), and the counting-down form is the budget left, negative once
+  // The band's usage segment has today's points spent of the budget, after
+  // today's bar ("T 7 / 21", at least one past the budget once over:
+  // "T 22 / 21"), and the counting-down form is the budget left, negative once
   // over.
-  const TODAY_FIGURE = /T [\u2588\u2591]{10} (\d+) \/ (\d+)/
+  const TODAY_FIGURE = /T (\d+) \/ (\d+)/
 
   for (const c of cases) {
     test(c.name, () => {

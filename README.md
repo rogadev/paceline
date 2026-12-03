@@ -14,10 +14,10 @@ In the Code tab of the Claude desktop app, it draws in a band above the prompt b
 
 Colors follow your terminal's palette, with fixed colors for the project name and for red. See [every state](#every-state) for what each one means.
 ```
-paceline (dev) · Opus 5.5 · high · T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12 · 59m
+paceline (dev) · Opus 5.5 · high · ▕██████░░░░░░░░│ T 8 / 14  W 43  S 12 · 59m
 ```
 
-`T ██████░░░░ 8 / 14` is today: 8 points spent of today's budget of 14, with a gauge that fills as you spend it. `W 43` is how much of the week you've used, out of 100, and `S 12` is the same for the five-hour session. Each has its own gauge, ten cells that fill as the limit is used. Each number and its gauge turn from green to yellow to red as its budget or limit fills; the budget itself stays plain. If your current pace would use up a limit before it resets, a warning joins the end, `out ~Tue`: the week is forecast to run out on Tuesday. On a normal day, you never see it. See [Run-out warnings](#run-out-warnings).
+The bar is today's budget, with no label: full cells are what's left, and the `│` marker is an even day's share of the week. See [Today's bar](#todays-bar). `T 8 / 14` is today: 8 points spent of today's budget of 14. `W 43` is how much of the week you've used, out of 100, and `S 12` is the same for the five-hour session. Each number turns from green to yellow to red as its budget or limit fills; the budget itself stays plain. If your current pace would use up a limit before it resets, a warning joins the end, `out ~Tue`: the week is forecast to run out on Tuesday. On a normal day, you never see it. See [Run-out warnings](#run-out-warnings).
 
 Every point is 1% of your weekly limit, so today's figures and the week's add up. The whole line, and the usage figures in it, can be [rearranged in `paceline.json`](#configuration), with three presets to start from.
 
@@ -64,7 +64,7 @@ To hide the line for a while, click the `[-]` at the right end of the band, or p
 | Model | `Opus 5.5` | The model. |
 | Effort | `high` | The effort level, only when it's above `low` or `medium`. Verbose: `high effort`. |
 | Fast mode | `fast mode` | Only while fast mode is on. |
-| Usage | `T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12` | Today's points spent of today's budget, the week's use out of 100, and the session's, each after a gauge that fills as it's used, then `out ~Tue` when a limit is forecast to run out before it resets. `S` shows only when Claude Code reports a five-hour limit. From three days out, the week's figure turns bold. Its text comes from the [`usage` template](#the-usage-template). |
+| Usage | `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12` | Today's bar, then today's points spent of today's budget, the week's use out of 100, and the session's, then `out ~Tue` when a limit is forecast to run out before it resets. `S` shows only when Claude Code reports a five-hour limit. From three days out, the week's figure turns bold. Its text comes from the [`usage` template](#the-usage-template). |
 | Context | `ctx 72%` | Only when the context window is 70% or more full. |
 | Progress | `loop ▰▰▰▰▱ #44 3/5` | Only while an agent reports a long job's progress. See [Progress bar](#progress-bar). |
 | Loop | `loop ▰▰▰▱▱ #44 2/5` | Only during an `/orc-loop` run that doesn't report through the progress tools. See [Loop and batch](#loop-and-batch). |
@@ -75,7 +75,7 @@ To hide the line for a while, click the `[-]` at the right end of the band, or p
 
 ### Today's bar
 
-The `detailed` [preset](#presets) draws today's budget as a bar. It has one cell per weekly point, against a `│` marker at the even daily share of 100 / 7, about 14 points.
+The bar leads the usage segment in the `compact` and `detailed` [presets](#presets). It has one cell per weekly point, against a `│` marker at the even daily share of 100 / 7, about 14 points.
 
 - **Full cells** (cyan) are the budget you have left; **drained cells** (`░`) are what you've spent.
 - **A budget above the even share** starts with full cells past the marker and a green `+6 saved` tag. You spend that surplus first, so the bar shortens and the tag shrinks.
@@ -126,7 +126,7 @@ If you use an API key instead of a subscription, Claude Code reports no rate lim
 ### How it differs from the Go status line
 
 - **It draws above the prompt**, in the band mods share, not in the status line under it. A plugin can't set your status line, so the two can run side by side.
-- **A compact layout.** It puts the project ahead of the model, shows effort as the bare level, `high`, instead of `high effort`, folds the session, today, and the week into one [usage segment](#the-usage-template), `T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12`, and says when a limit [runs out early](#run-out-warnings). The `detailed` [preset](#presets) is closest to the Go line's today and week.
+- **A compact layout.** It puts the project ahead of the model, shows effort as the bare level, `high`, instead of `high effort`, folds the session, today, and the week into one [usage segment](#the-usage-template), `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12`, and says when a limit [runs out early](#run-out-warnings). The `detailed` [preset](#presets) is closest to the Go line's today and week.
 - **Rearrangeable.** `line` and `usage` in `paceline.json` choose the segments, their order, and the usage text. The Go line's `countDirection`, and the `session`, `today`, and `week` toggles, don't apply to the band.
 - **Three segments of its own.** The [open-issue count](#open-issues) sits right after the project, and the [loop and batch](#loop-and-batch) segments sit after the others, before the duration. Only the mod draws them.
 - **No prompt-cache warning yet.** The mods API doesn't report when the prompt cache expires, so the `cache cold` segment never shows.
@@ -141,7 +141,7 @@ paceline reads the same `~/.claude/paceline.json` (or `$CLAUDE_CONFIG_DIR/paceli
 {
   "preset": "compact",
   "line": "project issues model effort fast usage context cache progress loop batch duration",
-  "usage": "T {today.bar} {today} / {budget}  W {week.bar} {week}[  S {session.bar} {session}][  {out}]",
+  "usage": "{bar} T {today} / {budget}  W {week}[  S {session}][  {out}]",
   "separator": " · ",
   "palette": "standard",
   "clock": "12h",
@@ -165,7 +165,7 @@ The mod reads the file on every refresh, so a change shows within 15 seconds. A 
 
 | Preset | Usage segment | Line |
 |---|---|---|
-| `compact` (default) | `T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12  out ~Tue` | Every segment. |
+| `compact` (default) | `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12  out ~Tue` | Every segment. |
 | `detailed` | `▕██████░░░░░░░░│ today 8 of 14 +6 saved · week 43/100, 4d left · session 12% · out ~Tue` | Every segment, with today's [bar](#todays-bar) and words. |
 | `minimal` | `8/14 out ~Tue` | Usage, then the context and cache warnings. |
 
