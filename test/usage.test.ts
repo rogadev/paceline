@@ -1,7 +1,7 @@
 import type { SessionUsage } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { defaultConfig } from '../src/config.ts'
+import { defaultConfig, parseConfig } from '../src/config.ts'
 import { toPayload } from '../src/live.ts'
 import type { Snapshot } from '../src/pace.ts'
 import type { Limit } from '../src/payload.ts'
@@ -181,10 +181,11 @@ describe('get_today_budget agrees with the band', () => {
     { name: 'half-point tie', anchorStart: 42.5, used: 49, resetsAt: WEEK_RESET_ISO, pace: 'up' },
     { name: 'no anchor yet', anchorStart: null, used: 46.5, resetsAt: FRACTIONAL, pace: 'up' },
   ]
-  // The band's today segment ends with the weekly points: spent of the budget
-  // counting up ("7/21", at least one past the budget once over: "22/21"),
-  // and left ("14/21 left") or over ("1 over/21") counting down.
-  const TODAY_FIGURE = /Today: \S+ (\d+(?: over)?\/\d+(?: left)?)/
+  // The band's usage segment starts with today's gauge, then today's points
+  // spent of the budget ("7 / 21", at least one past the budget once over:
+  // "22 / 21"), and the counting-down form is the budget left, negative once
+  // over.
+  const TODAY_FIGURE = /T [\u2588\u2591]{10} (\d+) \/ (\d+)/
 
   for (const c of cases) {
     test(c.name, () => {
@@ -198,15 +199,11 @@ describe('get_today_budget agrees with the band', () => {
       expect(a.pace).toBe(c.pace)
       // Over budget, the band never shows a spend equal to the budget.
       const shownSpent = a.over ? Math.max(a.spentPct, a.budgetPct + 1) : a.spentPct
-      for (const down of [false, true]) {
-        const config = defaultConfig()
-        config.countDown.today = down
-        const line = render(payload, { nowMs: NOW, zone: 'utc', config, readSnapshot: () => snapshot, compact: true })
-        let want = `${shownSpent}/${a.budgetPct}`
-        if (down) want = a.over ? `${shownSpent - a.budgetPct} over/${a.budgetPct}` : `${a.budgetPct - a.spentPct}/${a.budgetPct} left`
-        const text = toAnsi(line, true)
-        expect([down, TODAY_FIGURE.exec(text)?.[1] ?? text]).toEqual([down, want])
-      }
+      const ctx = { nowMs: NOW, zone: 'utc' as const, readSnapshot: () => snapshot, compact: true }
+      const text = toAnsi(render(payload, { ...ctx, config: defaultConfig() }), true)
+      expect(TODAY_FIGURE.exec(text)?.slice(1).join('/') ?? text).toBe(`${shownSpent}/${a.budgetPct}`)
+      const left = parseConfig(JSON.stringify({ line: 'usage', usage: '{today.left}' }))
+      expect(toAnsi(render(payload, { ...ctx, config: left }), true)).toBe(String(a.budgetPct - shownSpent))
     })
   }
 })

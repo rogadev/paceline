@@ -14,10 +14,12 @@ In the Code tab of the Claude desktop app, it draws in a band above the prompt b
 
 Colors follow your terminal's palette, with fixed colors for the project name and for red. See [every state](#every-state) for what each one means.
 ```
-paceline (dev) · Opus 5.5 · high · Today: ▕██████░░░░░░░░│ 8/14 · w 43/100 · 4d left · 59m
+paceline (dev) · Opus 5.5 · high · T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12 · 59m
 ```
 
-`Today:` is today's budget as a bar that drains as you use it: full cells are what's left, and the `│` marker is an even day's share of the week. `8/14` is the weekly points you've spent of today's 14. `w 43/100` is the week so far, and `4d left` is the days until it resets. If your current pace would use up the week before then, `4d left` turns into a warning, `out ~Tue`: the week is forecast to run out on Tuesday. On a normal day, you never see it. See [Run-out warnings](#run-out-warnings).
+`T ██████░░░░ 8 / 14` is today: 8 points spent of today's budget of 14, with a gauge that fills as you spend it. `W 43` is how much of the week you've used, out of 100, and `S 12` is the same for the five-hour session. Each has its own gauge, ten cells that fill as the limit is used. Each number and its gauge turn from green to yellow to red as its budget or limit fills; the budget itself stays plain. If your current pace would use up a limit before it resets, a warning joins the end, `out ~Tue`: the week is forecast to run out on Tuesday. On a normal day, you never see it. See [Run-out warnings](#run-out-warnings).
+
+Every point is 1% of your weekly limit, so today's figures and the week's add up. The whole line, and the usage figures in it, can be [rearranged in `paceline.json`](#configuration), with three presets to start from.
 
 Your weekly limit resets on a fixed schedule, but Claude Code only tells you how much is left, not whether that's a lot or a little for the days remaining. paceline divides what's left by the days until the reset and gives you **today's budget**, then counts up how much of it you've used as you work. A light week gives you a big budget; a heavy one, a small budget.
 
@@ -62,20 +64,18 @@ To hide the line for a while, click the `[-]` at the right end of the band, or p
 | Model | `Opus 5.5` | The model. |
 | Effort | `high` | The effort level, only when it's above `low` or `medium`. Verbose: `high effort`. |
 | Fast mode | `fast mode` | Only while fast mode is on. |
-| Session | `s 4%` | Off by default; turn it on with `segments.session`. How much of the five-hour limit you've used, with its reset time once less than 30% is left, or `out ~3:45pm` when it's forecast to run out first. |
-| Today | `Today: ▕██████░░░░░░░░│ 8/14` | Today's budget as a bar, one cell per weekly point, then the points spent of the budget. See [Today's bar](#todays-bar). |
-| Week | `w 43/100 · 4d left` | How much of the weekly limit you've used, then the days until it resets, or `last day`. When the week is forecast to run out first, `out ~Tue` replaces the days left. From three days out, the figure turns bold. Verbose: `week 43/100`. |
+| Usage | `T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12` | Today's points spent of today's budget, the week's use out of 100, and the session's, each after a gauge that fills as it's used, then `out ~Tue` when a limit is forecast to run out before it resets. `S` shows only when Claude Code reports a five-hour limit. From three days out, the week's figure turns bold. Its text comes from the [`usage` template](#the-usage-template). |
 | Context | `ctx 72%` | Only when the context window is 70% or more full. |
 | Progress | `loop ▰▰▰▰▱ #44 3/5` | Only while an agent reports a long job's progress. See [Progress bar](#progress-bar). |
 | Loop | `loop ▰▰▰▱▱ #44 2/5` | Only during an `/orc-loop` run that doesn't report through the progress tools. See [Loop and batch](#loop-and-batch). |
 | Batch | `7 issues · 2 reviews · ✓ ready` | Where the current dev -> main batch stands in deep-review, in repos that keep a review ledger. See [Loop and batch](#loop-and-batch). |
 | Duration | `16m` | Session wall-clock time. Always last. |
 
-**Today's budget** is the weekly percentage left at the start of the day, divided by the days from midnight to the reset. It stays fixed all day. Whatever you don't spend spreads over the remaining days. Today and the week are both in weekly percentage points, so `8/14` and `w 43/100` add up. The numbers' color is your pace: green while you have room, yellow once you've used more than 70% of the budget, and red past 85%. On the final day before the reset, the budget is everything left in the week.
+**Today's budget** is the weekly percentage left at the start of the day, divided by the days from midnight to the reset. It stays fixed all day. Whatever you don't spend spreads over the remaining days. Today and the week are both in weekly percentage points, so `T 8 / 14` and `W 43` add up. Today's figure is colored by how much of today's budget you've used: green while you have room, yellow past 70%, and red past 85% or once you're over. The week's and the session's figures are colored the same way by how much of their limit is used. On the final day before the reset, the budget is everything left in the week.
 
 ### Today's bar
 
-The bar has one cell per weekly point, against a `│` marker at the even daily share of 100 / 7, about 14 points.
+The `detailed` [preset](#presets) draws today's budget as a bar. It has one cell per weekly point, against a `│` marker at the even daily share of 100 / 7, about 14 points.
 
 - **Full cells** (cyan) are the budget you have left; **drained cells** (`░`) are what you've spent.
 - **A budget above the even share** starts with full cells past the marker and a green `+6 saved` tag. You spend that surplus first, so the bar shortens and the tag shrinks.
@@ -111,22 +111,23 @@ The underlines and arrows in the image point at the part of the line each state 
 
 Your session and weekly limits are separate, and usually neither is close to stopping you. paceline forecasts both and warns you only when one is on track to run out:
 
-- **A limit that runs out before it resets says when.** The week's `4d left` becomes `out ~Tue`, in yellow, while that's more than a day away, then the time, `out ~9pm`, in red, within a day. The session's reset time becomes `out ~3:45pm`, always in red. The `~` marks an estimate, the same as today's `out ~4pm` on the last day. If both are forecast to run out, only the sooner one shows.
+- **A limit that runs out before it resets says when**, at the end of the usage figures. For the week, that's `out ~Tue`, in yellow, while it's more than a day away, then the time, `out ~9pm`, in red, within a day. For the session, it's the time, `out ~3:45pm`, always in red. The `~` marks an estimate. If both are forecast to run out, only the sooner one shows. On the week's last day with no forecast warning, it's when the week runs out at today's pace.
 - **On the week's last day, the out time is colored by how late it falls**: red before 5 p.m., yellow from 5 p.m. to 8 p.m., and green from 8 p.m., when the week is used up in the evening as planned. This applies to today's `out ~4pm` and to the week's warning when it lands on the week's last day. On earlier days the week's time stays red, and the Go paceline always shows today's in red.
 - **The time rounds down**, to the hour for the week and to the quarter hour for the session, so it never promises more time than the forecast gives. If rounding down would give a time that's already past, the exact minute shows instead.
-- **Otherwise, nothing changes.** A limit that lasts until it resets shows its days left or reset time as usual.
-- **A warning needs its segment on.** The session segment is off by default, so a session warning shows only once you turn it on.
+- **Otherwise, nothing shows.** A limit that lasts until it resets adds nothing to the line.
+- **`{out}` places the warning.** It's in every preset; a [`usage` template](#the-usage-template) without `{out}` or `{out.in}` never warns.
 
 The forecast learns when you work. Each refresh notes which hours of the day your usage goes up, over the last 14 days, so a 9-to-5 user's nights count for little and an agent running around the clock counts every hour. The weekly burn rate is today's average per hour of work, falling back to the week's average early in the day; the session uses its own five-hour window. Until a few days are recorded, every hour counts as an even chance of working.
 
-On a plan with no five-hour limit, such as a verified Ultra account, Claude Code reports only the weekly limit. The session segment then hides, and the forecast watches the week alone.
+On a plan with no five-hour limit, such as a verified Ultra account, Claude Code reports only the weekly limit. `S` then hides, and the forecast watches the week alone. paceline decides this from the readings, never from the plan's name.
 
-If you use an API key instead of a subscription, Claude Code reports no rate limits, so neither the bar, the week, nor a warning shows. To skip the forecast, set `"limits": "both"` in [`paceline.json`](#configuration): no warning shows, as in the Go line.
+If you use an API key instead of a subscription, Claude Code reports no rate limits, so the usage segment doesn't show. To skip the forecast, set `"limits": "both"` in [`paceline.json`](#configuration): no forecast warning shows, as in the Go line.
 
 ### How it differs from the Go status line
 
 - **It draws above the prompt**, in the band mods share, not in the status line under it. A plugin can't set your status line, so the two can run side by side.
-- **A compact layout.** It puts the project ahead of the model, shows effort as the bare level, `high`, instead of `high effort`, and says when a limit [runs out early](#run-out-warnings). Otherwise, today and the week are the Go line's segments, byte for byte.
+- **A compact layout.** It puts the project ahead of the model, shows effort as the bare level, `high`, instead of `high effort`, folds the session, today, and the week into one [usage segment](#the-usage-template), `T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12`, and says when a limit [runs out early](#run-out-warnings). The `detailed` [preset](#presets) is closest to the Go line's today and week.
+- **Rearrangeable.** `line` and `usage` in `paceline.json` choose the segments, their order, and the usage text. The Go line's `countDirection`, and the `session`, `today`, and `week` toggles, don't apply to the band.
 - **Three segments of its own.** The [open-issue count](#open-issues) sits right after the project, and the [loop and batch](#loop-and-batch) segments sit after the others, before the duration. Only the mod draws them.
 - **No prompt-cache warning yet.** The mods API doesn't report when the prompt cache expires, so the `cache cold` segment never shows.
 - **Effort** comes from the latest turn. Until the first tool call or reply in a session, it falls back to the `effortLevel` for the session's model under `modelSettings` in your settings, then to the global `effortLevel`.
@@ -134,13 +135,20 @@ If you use an API key instead of a subscription, Claude Code reports no rate lim
 
 ## Configuration
 
-paceline reads the same `~/.claude/paceline.json` (or `$CLAUDE_CONFIG_DIR/paceline.json`) as the Go paceline, so one file configures both. Every key is optional.
+paceline reads the same `~/.claude/paceline.json` (or `$CLAUDE_CONFIG_DIR/paceline.json`) as the Go paceline, so one file configures both. Every key is optional, and with none set you get the `compact` preset.
 
 ```json
 {
-  "segments": { "duration": false },
-  "thresholds": { "headroomGreen": 30, "headroomYellow": 15, "contextWarn": 70, "contextCritical": 85 },
-  "countDirection": { "session": "up", "week": "up", "today": "up" },
+  "preset": "compact",
+  "line": "project issues model effort fast usage context cache progress loop batch duration",
+  "usage": "T {today.bar} {today} / {budget}  W {week.bar} {week}[  S {session.bar} {session}][  {out}]",
+  "separator": " · ",
+  "palette": "standard",
+  "clock": "12h",
+  "decimals": 0,
+  "dropOrder": ["duration", "issues", "effort", "fast", "model", "batch", "loop", "progress", "project"],
+  "thresholds": { "yellowAt": 70, "redAt": 85, "contextWarn": 70, "contextCritical": 85 },
+  "segments": { "duration": true },
   "quietEfforts": ["low", "medium"],
   "projectSlots": { "website": 4 },
   "verbose": false,
@@ -149,16 +157,71 @@ paceline reads the same `~/.claude/paceline.json` (or `$CLAUDE_CONFIG_DIR/paceli
 }
 ```
 
-- `segments`: turn any segment on or off: `model`, `effort`, `fastMode`, `project`, `branch`, `session`, `week`, `today`, `context`, `cache`, `duration`, `progress`, `loop`, `batch`, `issues`. Every segment is on by default except `session`. The Go paceline ignores `loop`, `batch`, and `issues`.
-- `thresholds`: percentages where colors change from green to yellow to red, and where the context warning appears. `headroomGreen` and `headroomYellow` count what's left of a limit.
-- `countDirection`: `"up"` or `"down"` for `session`, `week`, and `today`, each on its own. `"down"` counts what's left: today reads `6/14 left`, and past the budget, how far over (`3 over/14`); the week reads `w 57/100 left`. The bar is the same either way.
+The mod reads the file on every refresh, so a change shows within 15 seconds. A key with the wrong type or range keeps its default, and a file that isn't valid JSON gives the defaults. To see why a value was refused, ask Claude to run the `get_forecast_debug` tool: its `configNotes` names each one.
+
+### Presets
+
+`preset` picks a starting `line` and `usage`. Set `line` or `usage` as well to change either one.
+
+| Preset | Usage segment | Line |
+|---|---|---|
+| `compact` (default) | `T ██████░░░░ 8 / 14  W ████░░░░░░ 43  S █░░░░░░░░░ 12  out ~Tue` | Every segment. |
+| `detailed` | `▕██████░░░░░░░░│ today 8 of 14 +6 saved · week 43/100, 4d left · session 12% · out ~Tue` | Every segment, with today's [bar](#todays-bar) and words. |
+| `minimal` | `8/14 out ~Tue` | Usage, then the context and cache warnings. |
+
+### The line
+
+`line` names the segments to draw, in order, separated by spaces or commas: `project`, `issues`, `model`, `effort`, `fast`, `usage`, `context`, `cache`, `progress`, `loop`, `batch`, and `duration`. A segment you leave out never draws. Segments that only show some of the time, such as `fast` or `context`, still only show then.
+
+`segments` still turns a segment off without editing `line`: `model`, `effort`, `fastMode`, `project`, `branch`, `context`, `cache`, `duration`, `progress`, `loop`, `batch`, and `issues`. Its `session`, `today`, and `week` keys are for the Go paceline; the band shows the session whenever there's a reading.
+
+### The usage template
+
+`usage` is the usage segment's text, up to 200 characters. Text is drawn dim; each `{variable}` brings its own color.
+
+| Variable | Example | Shows |
+|---|---|---|
+| `{today}` | `8` | Points spent today. Counts up, and once over the budget, it's never equal to it. |
+| `{budget}` | `14` | Today's budget, in plain text. |
+| `{today.left}` | `6` | The budget left today. Counts down, and goes negative past the budget: `-3`. |
+| `{today.pct}` | `57` | Percent of today's budget spent. |
+| `{week}` | `43` | Percent of the weekly limit used. |
+| `{week.left}` | `57` | Percent of the weekly limit left. |
+| `{week.days}` | `4d left` | Days until the week resets, or `last day`. |
+| `{session}` | `12` | Percent of the five-hour limit used. |
+| `{session.left}` | `88` | Percent of the five-hour limit left. |
+| `{session.reset}` | `3:40pm` | When the five-hour limit resets. |
+| `{out}` | `out ~Tue` | When a limit runs out, if before it resets. See [Run-out warnings](#run-out-warnings). |
+| `{out.in}` | `out in ~6h` | The same, as time from now. |
+| `{saved}` | `+6 saved` | Today's budget above the even daily share. |
+| `{tmrw}` | `→ 11 tmrw` | Tomorrow's budget, once you're over today's. |
+| `{bar}` | `▕██████░░░░░░░░│` | Today's [bar](#todays-bar). |
+| `{today.bar}` | `██████░░░░` | A gauge of today's budget spent, ten cells, colored like `{today}`. Full past the budget. |
+| `{week.bar}` | `████░░░░░░` | A gauge of the weekly limit used, colored like `{week}`. |
+| `{session.bar}` | `█░░░░░░░░░` | A gauge of the five-hour limit used, colored like `{session}`. |
+
+- **Square brackets make a part optional.** `[  S {session}]` draws only when there's a session reading, so its `S` label goes with it. A variable with no value outside brackets draws nothing, and the text around it stays.
+- **`|` starts a new segment**, drawn after the separator. A segment with no variable drawn in it is left out.
+- **A backslash makes the next character literal**: `\[`, `\]`, `\{`, `\}`, `\|`, `\\`.
+
+For example, `"usage": "{today.left} left of {budget}[ | {out.in}]"` reads `6 left of 14`, and adds `· out in ~6h` when a limit is forecast to run out.
+
+### Other keys
+
+- `separator`: the text between segments, 1 to 8 characters. Default `" · "`.
+- `palette`: `"standard"`; `"colorblind"`, which draws green, yellow, and red as blue, orange, and bold vermilion; or `"none"`, which draws without color, keeping dim text gray.
+- `clock`: `"12h"` (`3:40pm`) or `"24h"` (`15:40`).
+- `decimals`: `0` or `1`, for the usage segment's figures; `{today.pct}` stays whole.
+- `dropOrder`: when the line is wider than the window, whole segments are left out in this order until it fits; a segment not listed is never left out, and the line wraps instead. `[]` never leaves anything out.
+- `thresholds`: `yellowAt` and `redAt` are the percent used at which the usage figures turn yellow and red. `contextWarn` and `contextCritical` are where the context warning appears and turns red. The Go paceline's `headroomGreen` and `headroomYellow`, in percent left, still work when `yellowAt` and `redAt` aren't set.
 - `quietEfforts`: effort levels that don't need a label.
 - `projectSlots`: pin a project to a color slot from 0 to 11.
-- `verbose`: spell out the labels (`week 43/100`, `high effort`) instead of one letter or a bare level (`w 43/100`, `high`).
-- `limits`: `"auto"`, the default, warns of a limit forecast to run out before it resets; `"both"` skips the forecast, so the days left and the session's reset time never change to `out ~`. The Go paceline ignores this key.
+- `verbose`: spell out the effort label, `high effort`, instead of the bare level, `high`.
+- `limits`: `"auto"`, the default, warns of a limit forecast to run out before it resets; `"both"` skips the forecast, so `{out}` shows only the last day's run-out at today's pace. The Go paceline ignores this key.
 - `issuesFormat`: the [open-issue](#open-issues) segment's text, with `%n` where the count goes: `"%n issues"` reads `12 issues`, and `"still %n issues open"` reads `still 12 issues open`. Up to 40 characters. A value without `%n` is ignored. The Go paceline ignores this key.
+- `countDirection`: the Go paceline's; the band ignores it. Use `{today.left}` and `{week.left}` to count down.
 
-The mod reads the file on every refresh, so a change shows within 15 seconds. A key with the wrong type or range is ignored, and a file that isn't valid JSON gives the defaults.
+The Go paceline reads only `segments`, `thresholds`, `countDirection`, `quietEfforts`, `projectSlots`, and `verbose`; every other key is the mod's own.
 
 ### Today's budget across sessions and tools
 

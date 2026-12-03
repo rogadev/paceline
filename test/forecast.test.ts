@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { defaultConfig } from '../src/config.ts'
+import { defaultConfig, parseConfig } from '../src/config.ts'
 import { explainForecast, forecastLimits, hourProfile, migrateActivity, recordActivity, type Activity } from '../src/forecast.ts'
 import { decodePayload } from '../src/payload.ts'
 import { render, toAnsi } from '../src/render.ts'
@@ -340,17 +340,22 @@ describe('the line with a forecast', () => {
   const config = defaultConfig()
   config.segments.today = false
   config.segments.session = true
-  const base = { nowMs: now, zone: 'utc' as const, config, compact: true }
   const week = 'w 60/100 \u00b7 3d left'
+  const base = {
+    nowMs: now,
+    zone: 'utc' as const,
+    config: parseConfig(JSON.stringify({ usage: 'W {week}[  S {session}][  {out}]' })),
+    compact: true,
+  }
 
-  test('the compact layout says when the picked limit runs out, in place of the days left', () => {
+  test('the compact layout says when the picked limit runs out, after the usage figures', () => {
     const line = toAnsi(render(payload, { ...base, limits: { show: 'week', outAt: sec('2026-10-08T21:00:00Z') } }), true)
-    expect(line).toBe('site \u00b7 Opus 5.5 \u00b7 s 20% \u00b7 w 60/100 \u00b7 out ~Thu')
+    expect(line).toBe('site \u00b7 Opus 5.5 \u00b7 W 60  S 20  out ~Thu')
   })
 
-  test('a pick that does not run out changes nothing', () => {
+  test('a pick that does not run out adds nothing', () => {
     const line = toAnsi(render(payload, { ...base, limits: { show: 'session' } }), true)
-    expect(line).toBe(`site \u00b7 Opus 5.5 \u00b7 s 20% \u00b7 ${week}`)
+    expect(line).toBe('site \u00b7 Opus 5.5 \u00b7 W 60  S 20')
   })
 
   test('without a pick the session shows, in the Go order', () => {

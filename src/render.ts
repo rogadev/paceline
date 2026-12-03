@@ -10,7 +10,7 @@
 
 import { batchSegment, type BatchState } from './batch.ts'
 import { headroomLevel, projectSlot, slotColor, type RGB } from './color.ts'
-import type { Config } from './config.ts'
+import type { Config, LinePart } from './config.ts'
 import { issuesText } from './issues.ts'
 import { loopSegment, type LoopFile } from './loop.ts'
 import { computeBudget, EVEN_PACE, type Budget, type Snapshot } from './pace.ts'
@@ -26,6 +26,7 @@ import {
   type Status,
 } from './progress.ts'
 import { clean } from './sanitize.ts'
+import { renderTemplate, type UsageVar } from './template.ts'
 import {
   clock,
   duration,
@@ -56,6 +57,9 @@ const BAR_RIGHT = '\u258f'
 // Twice the daily base, so a big carryover late in the week doesn't push the
 // rest of the line off-screen.
 const MAX_BAR_CELLS = 28
+// The usage gauges (`{today.bar}`, `{week.bar}`, `{session.bar}`): a fixed
+// width, so each cell is a tenth of its limit and the gauges line up.
+const GAUGE_CELLS = 10
 const MINUTE_MS = 60 * 1000
 const HOUR_MS = 60 * MINUTE_MS
 const DAY_MS = 24 * HOUR_MS
@@ -112,16 +116,16 @@ export type RenderContext = {
   /** The open issues on the session's GitHub repository, or null. Only the compact layout draws it. */
   issues?: () => number | null
   /**
-   * When set, the line uses the mod's compact layout: the project ahead of the
-   * model, the open-issue count after the project, effort as the bare level, a
-   * limit's run-out time when the forecast says it runs out before it resets,
-   * and the loop and batch segments before the duration. Absent, the line is the Go paceline's, byte for byte.
+   * When set, the line uses the mod's compact layout: the segments in the
+   * config's `line` order, effort as the bare level, and one usage segment
+   * drawn from the config's `usage` template in place of the session, today,
+   * and the week. Absent, the line is the Go paceline's, byte for byte.
    */
   compact?: boolean
   /**
    * Which usage limit the forecast picked. Only the compact layout reads it:
-   * when the pick runs out before it resets, its segment says when ("out
-   * ~Tue") in place of the week's days left or the session's reset time.
+   * when the pick runs out before it resets, the usage template's `{out}`
+   * says when ("out ~Tue").
    */
   limits?: LimitPick
 }
@@ -142,6 +146,7 @@ type Part =
   | 'session'
   | 'today'
   | 'week'
+  | 'usage'
   | 'context'
   | 'cache'
   | 'progress'
@@ -149,6 +154,9 @@ type Part =
   | 'batch'
   | 'issues'
   | 'duration'
+
+/** A segment and the `line` name of the part that drew it, so the band can drop it by name. */
+export type NamedSegment = { part: LinePart; segment: Segment }
 
 const GO_ORDER: readonly Part[] = [
   'model',
@@ -164,22 +172,21 @@ const GO_ORDER: readonly Part[] = [
   'duration',
 ]
 
-const COMPACT_ORDER: readonly Part[] = [
-  'project',
-  'issues',
-  'model',
-  'effort',
-  'fastMode',
-  'session',
-  'today',
-  'week',
-  'context',
-  'cache',
-  'progress',
-  'loop',
-  'batch',
-  'duration',
-]
+// The part each `line` name draws.
+const LINE_PART: Record<LinePart, Part> = {
+  project: 'project',
+  issues: 'issues',
+  model: 'model',
+  effort: 'effort',
+  fast: 'fastMode',
+  usage: 'usage',
+  context: 'context',
+  cache: 'cache',
+  progress: 'progress',
+  loop: 'loop',
+  batch: 'batch',
+  duration: 'duration',
+}
 
 const span = (text: string, tone: Tone = 'plain'): Span => ({ text, tone })
 const spaced = (pieces: Span[][]) => pieces.flatMap((piece, i) => (i === 0 ? piece : [span(' '), ...piece]))
@@ -213,23 +220,34 @@ function headroom(ctx: RenderContext, left: number, text: string): Span {
   return span(text, headroomLevel(left, th.headroomGreen, th.headroomYellow))
 }
 
+/** Formats epoch seconds as a clock time, in the config's 12- or 24-hour style. */
+function clockAt(ctx: RenderContext, epochSeconds: number): string {
+  return clock(epochSeconds, ctx.nowMs, ctx.zone, ctx.config.clock === '24h')
+}
+
 /** Returns the line for `p`, in the Go layout unless `ctx.compact` is set. */
 export function render(p: Payload, ctx: RenderContext): Line {
+  return renderNamed(p, ctx).map(s => s.segment)
+}
+
+/**
+ * Returns the line for `p` with each segment's part named. The Go layout's
+ * session, today, and week segments are all named `usage`.
+ */
+export function renderNamed(p: Payload, ctx: RenderContext): NamedSegment[] {
   const on = ctx.config.segments
   const pick = ctx.compact ? ctx.limits : undefined
   const sd = p.rateLimits?.sevenDay
-  const r = (on.today || on.week) && sd ? budgetFor(sd, ctx) : null
+  const r = (ctx.compact || on.today || on.week) && sd ? budgetFor(sd, ctx) : null
   const parts: Record<Part, Segment[]> = {
     project: on.project ? present(project(p, ctx)) : [],
     model: on.model ? present(model(p)) : [],
     effort: on.effort ? present(effort(p, ctx)) : [],
     fastMode: on.fastMode && p.fastMode === true ? [[span('fast mode', 'yellow')]] : [],
-    session: on.session ? session(p, ctx, runOut(pick, 'session', ctx)) : [],
-    today: on.today && r ? [today(r, ctx)] : [],
-    week:
-      on.week && sd?.usedPercentage !== undefined
-        ? week(sd.usedPercentage, r, ctx, runOut(pick, 'week', ctx, sd.resetsAt))
-        : [],
+    session: on.session && !ctx.compact ? session(p, ctx, null) : [],
+    today: on.today && r && !ctx.compact ? [today(r, ctx)] : [],
+    week: on.week && sd?.usedPercentage !== undefined && !ctx.compact ? week(sd.usedPercentage, r, ctx, null) : [],
+    usage: ctx.compact ? usage(p, ctx, r, pick) : [],
     context: on.context ? present(contextWarning(p, ctx)) : [],
     cache: on.cache ? present(cacheWarning(p, ctx)) : [],
     progress: on.progress ? present(progress(p, ctx)) : [],
@@ -238,7 +256,11 @@ export function render(p: Payload, ctx: RenderContext): Line {
     issues: on.issues ? present(issues(ctx)) : [],
     duration: on.duration ? present(elapsed(p)) : [],
   }
-  return (ctx.compact ? COMPACT_ORDER : GO_ORDER).flatMap(part => parts[part])
+  const named = (part: Part, name: LinePart) => parts[part].map(segment => ({ part: name, segment }))
+  if (ctx.compact) return ctx.config.line.flatMap(name => named(LINE_PART[name], name))
+  const goName = (part: Part): LinePart =>
+    part === 'fastMode' ? 'fast' : part === 'session' || part === 'today' || part === 'week' ? 'usage' : (part as LinePart)
+  return GO_ORDER.flatMap(part => named(part, goName(part)))
 }
 
 // Folder, colored by project. The color comes from the project root, so a
@@ -290,7 +312,7 @@ function session(p: Payload, ctx: RenderContext, out: Span | null): Segment[] {
   if (out) return [[headroom(ctx, left, `${name} ${shown}`)], [out]]
   const when =
     left < ctx.config.thresholds.headroomGreen && fh.resetsAt !== undefined
-      ? ` (resets ${clock(fh.resetsAt, ctx.nowMs, ctx.zone)})`
+      ? ` (resets ${clockAt(ctx, fh.resetsAt)})`
       : ''
   return [[headroom(ctx, left, `${name} ${shown}${when}`)]]
 }
@@ -331,7 +353,7 @@ function runOut(
   // rather than today's, so a reset at midnight makes the day before it last.
   const onLastDay =
     !isSession && weekResetsAt !== undefined && Math.trunc(weekResetsAt) * 1000 <= startOfNextDay(at, ctx.zone)
-  return span(`out ~${clock(at / 1000, ctx.nowMs, ctx.zone)}`, onLastDay ? lastDayTone(at / 1000, ctx.zone) : 'red')
+  return span(`out ~${clockAt(ctx, at / 1000)}`, onLastDay ? lastDayTone(at / 1000, ctx.zone) : 'red')
 }
 
 // Today's budget, from the weekly limit, or null without a reset time or once
@@ -378,7 +400,7 @@ function today(r: Budget, ctx: RenderContext): Segment {
   // computeBudget sets runsOutAt only on the last day.
   if (r.runsOutAt > 0) {
     const tone = ctx.compact ? lastDayTone(r.runsOutAt, ctx.zone) : 'red'
-    pieces.push([span('out ~' + clock(r.runsOutAt, ctx.nowMs, ctx.zone), tone)])
+    pieces.push([span('out ~' + clockAt(ctx, r.runsOutAt), tone)])
   }
   return spaced(pieces)
 }
@@ -423,6 +445,17 @@ function todayBar(budget: number, spent: number): Span[] {
   return out
 }
 
+// A gauge that fills as `fraction` of a limit is used, in the figure's own
+// tone, so it moves the same way as the number beside it. Past the limit it
+// stays full.
+function gauge(fraction: number, tone: Tone): Span[] {
+  const filled = Math.min(Math.max(round(fraction * GAUGE_CELLS), 0), GAUGE_CELLS)
+  const out: Span[] = []
+  if (filled > 0) out.push(span(BAR_FULL.repeat(filled), tone))
+  if (filled < GAUGE_CELLS) out.push(span(BAR_DRAINED.repeat(GAUGE_CELLS - filled), 'dim'))
+  return out
+}
+
 // The week as "w 58/100", then the days left until the reset, or `out` when
 // the week runs out before it resets. From three days out the week figure
 // turns bold: late in the week a single day absorbs all the slack or debt, so
@@ -436,6 +469,89 @@ function week(usedPct: number, r: Budget | null, ctx: RenderContext, out: Span |
   if (out) return [[figure], [out]]
   if (r === null) return [[figure]]
   return [[figure], [span(r.lastDay ? 'last day' : `${round(r.daysLeft)}d left`, 'dim')]]
+}
+
+// The compact layout's usage segment, drawn from the config's `usage`
+// template. Every figure but the session's is in points of the weekly limit,
+// 1 point being 1% of the week. Today's figures are colored by how much of
+// today's budget is used, the week's and the session's by how much of their
+// limit is used. From three days out the week's figure is bold, as in the Go
+// layout.
+function usage(p: Payload, ctx: RenderContext, r: Budget | null, pick: LimitPick | undefined): Segment[] {
+  const sd = p.rateLimits?.sevenDay
+  const fh = p.rateLimits?.fiveHour
+  const tenths = ctx.config.decimals === 1
+  const fig = (v: number) => (tenths ? round(v * 10) / 10 : round(v))
+  const text = (v: number) => (tenths ? v.toFixed(1) : String(v))
+  const level = (left: number) => headroom(ctx, left, '').tone
+  const one = (t: string, tone: Tone, bold = false): Span[] => [bold ? { text: t, tone, bold } : span(t, tone)]
+  const clamp = (v: number) => Math.min(Math.max(v, 0), 100)
+
+  const budget = r ? fig(r.budget) : 0
+  // A reading just past the budget can round to it; never show 9/9 in red.
+  const spent = r ? (r.over ? Math.max(fig(r.spent), fig(budget + (tenths ? 0.1 : 1))) : fig(r.spent)) : 0
+  const left = fig(budget - spent)
+  const todayTone: Tone = r?.over ? 'red' : level(r ? r.pctLeft : 0)
+  const weekUsed = sd?.usedPercentage === undefined ? undefined : clamp(fig(sd.usedPercentage))
+  const weekBold = r !== null && round(r.daysLeft) <= 3
+  const sessionUsed = fh?.usedPercentage === undefined ? undefined : clamp(fig(fh.usedPercentage))
+  const out = outTime(p, ctx, r, pick)
+
+  const values: Record<UsageVar, () => Span[] | null> = {
+    today: () => (r ? one(text(spent), todayTone) : null),
+    'today.left': () => (r ? one(text(left), todayTone) : null),
+    'today.pct': () => (r ? one(String(round(r.pctUsed)), todayTone) : null),
+    budget: () => (r ? one(text(budget), 'plain') : null),
+    week: () => (weekUsed === undefined ? null : one(text(weekUsed), level(100 - weekUsed), weekBold)),
+    'week.left': () =>
+      weekUsed === undefined ? null : one(text(fig(100 - weekUsed)), level(100 - weekUsed), weekBold),
+    'week.days': () => (r ? one(r.lastDay ? 'last day' : `${round(r.daysLeft)}d left`, 'dim') : null),
+    session: () => (sessionUsed === undefined ? null : one(text(sessionUsed), level(100 - sessionUsed))),
+    'session.left': () =>
+      sessionUsed === undefined ? null : one(text(fig(100 - sessionUsed)), level(100 - sessionUsed)),
+    'session.reset': () =>
+      sessionUsed !== undefined && fh?.resetsAt !== undefined ? one(clockAt(ctx, fh.resetsAt), 'dim') : null,
+    out: () => (out ? [out.span] : null),
+    'out.in': () => (out ? one(`out in ~${until(out.atMs - ctx.nowMs)}`, out.span.tone) : null),
+    saved: () => (r && !r.over && left > DAILY_BASE ? one(`+${text(fig(left - DAILY_BASE))} saved`, 'green') : null),
+    tmrw: () => (r?.over && round(r.tomorrow) > 0 ? one(`${RIGHT_ARROW} ${round(r.tomorrow)} tmrw`, 'red') : null),
+    'today.bar': () => (r ? gauge(r.over ? 1 : r.budget > 0 ? r.spent / r.budget : 1, todayTone) : null),
+    'week.bar': () => (weekUsed === undefined ? null : gauge(weekUsed / 100, level(100 - weekUsed))),
+    'session.bar': () => (sessionUsed === undefined ? null : gauge(sessionUsed / 100, level(100 - sessionUsed))),
+    bar: () => {
+      if (!r) return null
+      const whole = round(r.budget)
+      return todayBar(whole, r.over ? Math.max(round(r.spent), whole + 1) : round(r.spent))
+    },
+  }
+  return renderTemplate(ctx.config.usageNodes, name => values[name]())
+}
+
+// When usage runs out, if before it resets: the forecast's pick, or else, on
+// the week's last day, today's pace.
+function outTime(
+  p: Payload,
+  ctx: RenderContext,
+  r: Budget | null,
+  pick: LimitPick | undefined,
+): { span: Span; atMs: number } | null {
+  if (pick?.outAt !== undefined) {
+    const s = runOut(pick, pick.show, ctx, p.rateLimits?.sevenDay?.resetsAt)
+    if (s) return { span: s, atMs: pick.outAt * 1000 }
+  }
+  if (r && r.runsOutAt > 0) {
+    return { span: span('out ~' + clockAt(ctx, r.runsOutAt), lastDayTone(r.runsOutAt, ctx.zone)), atMs: r.runsOutAt * 1000 }
+  }
+  return null
+}
+
+// How long until a time `ms` ahead: minutes under an hour, hours under two
+// days, then days.
+function until(ms: number): string {
+  const minutes = Math.max(0, round(ms / MINUTE_MS))
+  if (minutes < 60) return `${minutes}m`
+  if (minutes < 48 * 60) return `${round(minutes / 60)}h`
+  return `${round(minutes / (24 * 60))}d`
 }
 
 // Context-window warning, silent while there is headroom.

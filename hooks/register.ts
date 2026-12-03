@@ -1,6 +1,6 @@
 import type { EngineInterface, FsStat, Register, ToolSpec } from 'claude-code'
 
-import { bandTree, type BandElements } from '../src/band.ts'
+import { bandTree, DEFAULT_BAND_STYLE, type BandElements, type BandStyle } from '../src/band.ts'
 import {
   GIT_ENV,
   MAX_LEDGER_BYTES,
@@ -19,7 +19,7 @@ import {
   type BatchState,
   type GitOutput,
 } from '../src/batch.ts'
-import { defaultConfig, parseConfig } from '../src/config.ts'
+import { defaultConfig, parseConfig, type LinePart } from '../src/config.ts'
 import { isActivity, migrateActivity, recordActivity } from '../src/forecast.ts'
 import {
   absoluteDir,
@@ -96,6 +96,9 @@ const GIT_TIMEOUT_MS = 1500
 
 // Module state starts over on a reload; the first refresh refills it.
 let line: Line = []
+// Each segment's part name, and how the band draws, from the same refresh as `line`.
+let lineParts: LinePart[] = []
+let bandStyle: BandStyle = DEFAULT_BAND_STYLE
 let effort: string | undefined
 let lastPick: LimitPick['show'] | undefined
 let lastDebug: unknown
@@ -416,6 +419,8 @@ async function liveLine($: EngineInterface): Promise<Line> {
   })
   lastPick = result.pick?.show
   if (result.save) await $.store.set(SNAPSHOT_KEY, result.save)
+  lineParts = result.parts
+  bandStyle = { separator: config.separator, palette: config.palette, dropOrder: config.dropOrder }
   return result.line
 }
 
@@ -668,7 +673,8 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     if (e.props.hasSurvey || line.length === 0) return next(e)
     const el = $.ui.resolve(e) as unknown as BandElements
-    const ours = bandTree(line, el, e.surface)
+    const columns = e.viewport?.columns
+    const ours = bandTree(line, el, e.surface, bandStyle, columns ? { parts: lineParts, columns } : undefined)
     // Keep whatever the mods after this one draw in the band, under the line.
     const theirs = await next(e)
     return el.Box({ flexDirection: 'column', children: [ours, theirs] })

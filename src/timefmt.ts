@@ -105,15 +105,18 @@ function utcOffset(ms: number, zone: Zone): string {
 }
 
 /**
- * Formats epoch seconds as `9pm` or `3:40pm`, with the weekday in front
- * (`Thu 9pm`) when the time falls on a different day than `nowMs`.
+ * Formats epoch seconds as `9pm` or `3:40pm`, or with `hour24` as `21:00` or
+ * `15:40`, with the weekday in front (`Thu 9pm`) when the time falls on a
+ * different day than `nowMs`.
  */
-export function clock(epochSeconds: number, nowMs: number, zone: Zone): string {
+export function clock(epochSeconds: number, nowMs: number, zone: Zone, hour24 = false): string {
   const ms = Math.trunc(epochSeconds) * 1000
   const p = parts(ms, zone)
   const hour = p.hour % 12 === 0 ? 12 : p.hour % 12
   const minute = p.minute === 0 ? '' : ':' + String(p.minute).padStart(2, '0')
-  const text = `${hour}${minute}${p.hour < 12 ? 'am' : 'pm'}`
+  const text = hour24
+    ? `${p.hour}:${String(p.minute).padStart(2, '0')}`
+    : `${hour}${minute}${p.hour < 12 ? 'am' : 'pm'}`
   return dateKey(ms, zone) === dateKey(nowMs, zone) ? text : `${WEEKDAYS[p.weekday]} ${text}`
 }
 

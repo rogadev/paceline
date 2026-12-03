@@ -1,35 +1,41 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { BatchState } from '../src/batch.ts'
-import { defaultConfig, type Config } from '../src/config.ts'
+import { defaultConfig, parseConfig, type Config } from '../src/config.ts'
 import { decodeLoopState, type LoopFile } from '../src/loop.ts'
 import type { Snapshot } from '../src/pace.ts'
 import { decodePayload } from '../src/payload.ts'
 import type { Run } from '../src/progress.ts'
-import { render, toAnsi, type LimitPick, type RenderContext } from '../src/render.ts'
+import { render, toAnsi, type Line, type LimitPick, type RenderContext, type Span } from '../src/render.ts'
 
 const DOT = ' \u00b7 '
 const FULL = '\u25b0'
 const EMPTY = '\u25b1'
 const BAR = '\u2588'
+const LIGHT = '\u2591'
 const sec = (iso: string) => Date.parse(iso) / 1000
 
 // Wednesday noon. The week resets two days from midnight and stood at 40%
-// when the day began, so today's budget is 30 points of the week, 16 above
-// the daily base of 14.
+// when the day began, so today's budget is 30 points of the week. At the
+// default 46% of the week, 6 points are spent: 24 left, 10 of them past the
+// daily base of 14.
 const NOW = Date.parse('2026-10-07T12:00:00Z')
 const WEEK_RESET = sec('2026-10-09T00:00:00Z')
 const SNAPSHOT: Snapshot = { date: '20261007', resetsAt: WEEK_RESET, usedAtStart: 40 }
 
-// At the default 46% of the week, 6 points are spent: 24 left, 10 of them
-// past the base marker.
-const TODAY = 'Today: \u2595' + BAR.repeat(14) + '\u2502' + BAR.repeat(10) + '\u258f 6/30 +10 saved'
-const WEEK = ['w 46/100', '2d left']
+// A ten-cell usage gauge with `n` cells filled.
+const g = (n: number) => BAR.repeat(n) + LIGHT.repeat(10 - n)
+
+// The default (compact) usage segment, and today's bar for the detailed one.
+// Today is 6 of 30 (2 cells), the week 46% (5), and the session 4% (0).
+const USAGE = `T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(0)} 4`
+const TODAY_BAR = '\u2595' + BAR.repeat(14) + '\u2502' + BAR.repeat(10) + '\u258f'
 const HEAD = ['paceline (dev)', 'Opus 5.5', 'high']
 
 type Figures = {
   week?: number
-  session?: number
+  /** The five-hour reading; null leaves it out, as on an account with no session limit. */
+  session?: number | null
   effort?: string
   fast?: boolean
   context?: number
@@ -43,7 +49,9 @@ function payload(f: Figures = {}) {
     fast_mode: f.fast ?? false,
     workspace: { current_dir: '/r/paceline', project_dir: '/r/paceline' },
     rate_limits: {
-      five_hour: { used_percentage: f.session ?? 4, resets_at: sec('2026-10-07T14:30:00Z') },
+      ...(f.session === null
+        ? {}
+        : { five_hour: { used_percentage: f.session ?? 4, resets_at: sec('2026-10-07T14:30:00Z') } }),
       seven_day: { used_percentage: f.week ?? 46, resets_at: WEEK_RESET },
     },
     context_window: { used_percentage: f.context ?? 30 },
@@ -70,34 +78,65 @@ function compact(
   })
 }
 
-const text = (line: ReturnType<typeof compact>) => toAnsi(line, true)
-
-/** A default config with the session segment on. */
-function withSession(): Config {
-  const c = defaultConfig()
-  c.segments.session = true
-  return c
-}
-
-// Where the week's days left land: after the project, model, effort, today,
-// and the week figure.
-const DAYS = 5
+const text = (line: Line) => toAnsi(line, true)
+const config = (doc: object) => parseConfig(JSON.stringify(doc))
+const outOf = (line: Line): Span | undefined => line.flat().find(s => s.text.startsWith('out '))
 
 describe('compact layout', () => {
-  test('project, model, and effort lead, then today and the week', () => {
+  test('project, model, and effort lead, then the usage segment', () => {
     const quiet: LimitPick = { show: 'week' }
-    expect(text(compact({}, defaultConfig(), quiet))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
+    expect(text(compact({}, defaultConfig(), quiet))).toBe([...HEAD, USAGE, '59m'].join(DOT))
     expect(text(compact({ fast: true, context: 80, cacheCold: true }, defaultConfig(), quiet))).toBe(
-      [...HEAD, 'fast mode', TODAY, ...WEEK, 'ctx 80%', 'cache cold: ~2x', '59m'].join(DOT),
+      [...HEAD, 'fast mode', USAGE, 'ctx 80%', 'cache cold: ~2x', '59m'].join(DOT),
     )
   })
 
-  test('today and the week are the Go segments', () => {
-    const go = render(payload(), { nowMs: NOW, zone: 'utc', config: defaultConfig(), readSnapshot: () => SNAPSHOT })
-    const line = compact({}, defaultConfig(), { show: 'week' })
-    expect(line.slice(3, 6)).toEqual(go.slice(3, 6))
-    // Two days out, the week figure is bold.
-    expect(line[4]).toEqual([{ text: 'w 46/100', tone: 'green', bold: true }])
+  test('today is colored by its share of the budget, the budget is plain, labels are dim', () => {
+    expect(compact({})[3]).toEqual([
+      { text: 'T ', tone: 'dim' },
+      { text: BAR.repeat(2), tone: 'green' },
+      { text: LIGHT.repeat(8), tone: 'dim' },
+      { text: ' ', tone: 'dim' },
+      { text: '6', tone: 'green' },
+      { text: ' / ', tone: 'dim' },
+      { text: '30', tone: 'plain' },
+      { text: '  W ', tone: 'dim' },
+      { text: BAR.repeat(5), tone: 'green' },
+      { text: LIGHT.repeat(5), tone: 'dim' },
+      { text: ' ', tone: 'dim' },
+      // Two days out, the week figure is bold.
+      { text: '46', tone: 'green', bold: true },
+      { text: '  S ', tone: 'dim' },
+      { text: LIGHT.repeat(10), tone: 'dim' },
+      { text: ' ', tone: 'dim' },
+      { text: '4', tone: 'green' },
+    ])
+  })
+
+  test('over budget, today is red and never equal to the budget', () => {
+    expect(text(compact({ week: 75 })).split(DOT)[3]).toBe(`T ${g(10)} 35 / 30  W ${g(8)} 75  S ${g(0)} 4`)
+    const today = (week: number) => compact({ week })[3].find(s => /^\d+$/.test(s.text))
+    expect(today(75)).toEqual({ text: '35', tone: 'red' })
+    // Over budget, today's gauge is full and red.
+    expect(compact({ week: 75 })[3][1]).toEqual({ text: BAR.repeat(10), tone: 'red' })
+    // 30.4 points spent rounds to 30, but over budget it shows 31.
+    expect(today(70.4)).toEqual({ text: '31', tone: 'red' })
+  })
+
+  test('the week turns yellow, then red, as it fills', () => {
+    const week = (used: number) => compact({ week: used }, defaultConfig(), undefined, { readSnapshot: () => null })[3]
+    const tone = (used: number) => week(used).find(s => s.text === String(used))?.tone
+    expect(tone(70)).toBe('green')
+    expect(tone(71)).toBe('yellow')
+    expect(tone(86)).toBe('red')
+  })
+
+  test('the session shows only when the readings have one, whatever the plan', () => {
+    expect(text(compact({ session: null })).split(DOT)[3]).toBe(`T ${g(2)} 6 / 30  W ${g(5)} 46`)
+    // The old session toggle is off by default; the band shows the reading anyway.
+    expect(defaultConfig().segments.session).toBe(false)
+    expect(text(compact({ session: 80 })).split(DOT)[3]).toBe(`T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(8)} 80`)
+    expect(compact({ session: 80 })[3].at(-1)).toEqual({ text: '80', tone: 'yellow' })
   })
 
   test('effort is the bare level, dim, and verbose spells it out', () => {
@@ -108,48 +147,44 @@ describe('compact layout', () => {
     expect(compact({}, verbose, { show: 'week' })[2]).toEqual([{ text: 'high effort', tone: 'dim' }])
     // An everyday level stays quiet, as in the Go layout.
     expect(text(compact({ effort: 'medium' }, defaultConfig(), { show: 'week' }))).toBe(
-      ['paceline (dev)', 'Opus 5.5', TODAY, ...WEEK, '59m'].join(DOT),
+      ['paceline (dev)', 'Opus 5.5', USAGE, '59m'].join(DOT),
     )
   })
 
-  test('a week that runs out early says when in place of the days left', () => {
-    const out = (outAt: string, config = defaultConfig()) =>
-      compact({}, config, { show: 'week', outAt: sec(outAt) })[DAYS]
+  test('a week that runs out early says when, at the end of the usage segment', () => {
+    const out = (outAt: string) => outOf(compact({}, defaultConfig(), { show: 'week', outAt: sec(outAt) }))
     // More than a day away: the weekday alone, in yellow.
-    expect(out('2026-10-08T21:40:00Z')).toEqual([{ text: 'out ~Thu', tone: 'yellow' }])
-    expect(out('2026-10-08T12:30:00Z')).toEqual([{ text: 'out ~Thu', tone: 'yellow' }])
+    expect(out('2026-10-08T21:40:00Z')).toEqual({ text: 'out ~Thu', tone: 'yellow' })
+    expect(out('2026-10-08T12:30:00Z')).toEqual({ text: 'out ~Thu', tone: 'yellow' })
     // Exactly a day away is within a day: the time, rounded down to the hour, in red.
-    expect(out('2026-10-08T12:00:00Z')).toEqual([{ text: 'out ~Thu 12pm', tone: 'red' }])
-    expect(out('2026-10-08T09:59:00Z')).toEqual([{ text: 'out ~Thu 9am', tone: 'red' }])
-    expect(out('2026-10-07T18:20:00Z')).toEqual([{ text: 'out ~6pm', tone: 'red' }])
-    const verbose = defaultConfig()
-    verbose.verbose = true
-    expect(out('2026-10-08T21:40:00Z', verbose)).toEqual([{ text: 'out ~Thu', tone: 'yellow' }])
+    expect(out('2026-10-08T12:00:00Z')).toEqual({ text: 'out ~Thu 12pm', tone: 'red' })
+    expect(out('2026-10-08T09:59:00Z')).toEqual({ text: 'out ~Thu 9am', tone: 'red' })
+    expect(out('2026-10-07T18:20:00Z')).toEqual({ text: 'out ~6pm', tone: 'red' })
     expect(text(compact({}, defaultConfig(), { show: 'week', outAt: sec('2026-10-08T21:40:00Z') }))).toBe(
-      [...HEAD, TODAY, 'w 46/100', 'out ~Thu', '59m'].join(DOT),
+      [...HEAD, USAGE + '  out ~Thu', '59m'].join(DOT),
     )
   })
 
   describe('a run-out on the last day is colored by how late it falls', () => {
     // Thursday, the week's last day: the week resets at Friday midnight.
     const out = (now: string, outAt: string) =>
-      compact({}, defaultConfig(), { show: 'week', outAt: sec(outAt) }, { nowMs: Date.parse(now) })[DAYS]
+      outOf(compact({}, defaultConfig(), { show: 'week', outAt: sec(outAt) }, { nowMs: Date.parse(now) }))
 
-    test('the week warning: red before 5pm, yellow to 8pm, green after', () => {
+    test('the forecast: red before 5pm, yellow to 8pm, green after', () => {
       const now = '2026-10-08T06:00:00Z'
-      expect(out(now, '2026-10-08T16:59:00Z')).toEqual([{ text: 'out ~4pm', tone: 'red' }])
-      expect(out(now, '2026-10-08T17:00:00Z')).toEqual([{ text: 'out ~5pm', tone: 'yellow' }])
-      expect(out(now, '2026-10-08T19:59:00Z')).toEqual([{ text: 'out ~7pm', tone: 'yellow' }])
-      expect(out(now, '2026-10-08T20:00:00Z')).toEqual([{ text: 'out ~8pm', tone: 'green' }])
-      expect(out(now, '2026-10-08T23:30:00Z')).toEqual([{ text: 'out ~11pm', tone: 'green' }])
+      expect(out(now, '2026-10-08T16:59:00Z')).toEqual({ text: 'out ~4pm', tone: 'red' })
+      expect(out(now, '2026-10-08T17:00:00Z')).toEqual({ text: 'out ~5pm', tone: 'yellow' })
+      expect(out(now, '2026-10-08T19:59:00Z')).toEqual({ text: 'out ~7pm', tone: 'yellow' })
+      expect(out(now, '2026-10-08T20:00:00Z')).toEqual({ text: 'out ~8pm', tone: 'green' })
+      expect(out(now, '2026-10-08T23:30:00Z')).toEqual({ text: 'out ~11pm', tone: 'green' })
     })
 
-    test('the week warning counts the reset day, seen from the day before', () => {
-      expect(out('2026-10-07T22:00:00Z', '2026-10-08T21:00:00Z')).toEqual([{ text: 'out ~Thu 9pm', tone: 'green' }])
+    test('the forecast counts the reset day, seen from the day before', () => {
+      expect(out('2026-10-07T22:00:00Z', '2026-10-08T21:00:00Z')).toEqual({ text: 'out ~Thu 9pm', tone: 'green' })
     })
 
     test('a run-out before the last day stays red, however late', () => {
-      expect(out('2026-10-07T12:00:00Z', '2026-10-07T21:00:00Z')).toEqual([{ text: 'out ~9pm', tone: 'red' }])
+      expect(out('2026-10-07T12:00:00Z', '2026-10-07T21:00:00Z')).toEqual({ text: 'out ~9pm', tone: 'red' })
     })
 
     // Today's own out time, from its pace since midnight: at noon with 80% used
@@ -174,10 +209,10 @@ describe('compact layout', () => {
         readSnapshot: () => lastDaySnapshot,
         compact: compactLayout,
       })
-      return line.flat().find(s => s.text.startsWith('out ~'))
+      return outOf(line)
     }
 
-    test('the today segment: red before 5pm, yellow to 8pm, green after', () => {
+    test("with no forecast, today's pace: red before 5pm, yellow to 8pm, green after", () => {
       expect(todayOut('2026-10-08T16:59:00Z')).toEqual({ text: 'out ~4:59pm', tone: 'red' })
       expect(todayOut('2026-10-08T17:00:00Z')).toEqual({ text: 'out ~5pm', tone: 'yellow' })
       expect(todayOut('2026-10-08T19:59:00Z')).toEqual({ text: 'out ~7:59pm', tone: 'yellow' })
@@ -189,33 +224,120 @@ describe('compact layout', () => {
     })
   })
 
-  test('a session that runs out says when in place of its reset time', () => {
-    const line = (outAt: string) => compact({ session: 80 }, withSession(), { show: 'session', outAt: sec(outAt) })
-    expect(line('2026-10-07T13:59:00Z').slice(3, 5)).toEqual([
-      [{ text: 's 80%', tone: 'yellow' }],
-      [{ text: 'out ~1:45pm', tone: 'red' }],
-    ])
-    expect(line('2026-10-07T13:00:00Z')[4]).toEqual([{ text: 'out ~1pm', tone: 'red' }])
-    expect(line('2026-10-07T12:14:59Z')[4]).toEqual([{ text: 'out ~12pm', tone: 'red' }])
-    // The week keeps its days left.
-    expect(text(line('2026-10-07T13:59:00Z'))).toBe(
-      [...HEAD, 's 80%', 'out ~1:45pm', TODAY, ...WEEK, '59m'].join(DOT),
-    )
+  test('a session that runs out says when', () => {
+    const line = (outAt: string) => compact({ session: 80 }, defaultConfig(), { show: 'session', outAt: sec(outAt) })
+    expect(outOf(line('2026-10-07T13:59:00Z'))).toEqual({ text: 'out ~1:45pm', tone: 'red' })
+    expect(outOf(line('2026-10-07T13:00:00Z'))).toEqual({ text: 'out ~1pm', tone: 'red' })
+    expect(outOf(line('2026-10-07T12:14:59Z'))).toEqual({ text: 'out ~12pm', tone: 'red' })
+    expect(text(line('2026-10-07T13:59:00Z'))).toBe([...HEAD, `T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(8)} 80  out ~1:45pm`, '59m'].join(DOT))
   })
 
   test('an out time inside the current step shows the exact minute, not a time already passed', () => {
     const outAt = (now: string, pick: LimitPick) =>
-      compact({ session: 80 }, withSession(), pick, { nowMs: Date.parse(now) }).find(s => s[0].text.startsWith('out ~'))
-    expect(outAt('2026-10-07T13:52:00Z', { show: 'session', outAt: sec('2026-10-07T13:58:00Z') })).toEqual([
-      { text: 'out ~1:58pm', tone: 'red' },
-    ])
-    expect(outAt('2026-10-07T12:20:00Z', { show: 'week', outAt: sec('2026-10-07T12:50:00Z') })).toEqual([
-      { text: 'out ~12:50pm', tone: 'red' },
-    ])
+      outOf(compact({ session: 80 }, defaultConfig(), pick, { nowMs: Date.parse(now) }))
+    expect(outAt('2026-10-07T13:52:00Z', { show: 'session', outAt: sec('2026-10-07T13:58:00Z') })).toEqual({
+      text: 'out ~1:58pm',
+      tone: 'red',
+    })
+    expect(outAt('2026-10-07T12:20:00Z', { show: 'week', outAt: sec('2026-10-07T12:50:00Z') })).toEqual({
+      text: 'out ~12:50pm',
+      tone: 'red',
+    })
     // Rounding down to exactly now is not in the past.
-    expect(outAt('2026-10-07T13:45:00Z', { show: 'session', outAt: sec('2026-10-07T13:58:00Z') })).toEqual([
-      { text: 'out ~1:45pm', tone: 'red' },
-    ])
+    expect(outAt('2026-10-07T13:45:00Z', { show: 'session', outAt: sec('2026-10-07T13:58:00Z') })).toEqual({
+      text: 'out ~1:45pm',
+      tone: 'red',
+    })
+  })
+
+  test('a pick without an out time adds nothing', () => {
+    expect(text(compact({ session: 80 }, defaultConfig(), { show: 'session' }))).toBe(
+      [...HEAD, `T ${g(2)} 6 / 30  W ${g(5)} 46  S ${g(8)} 80`, '59m'].join(DOT),
+    )
+    expect(text(compact({}, defaultConfig(), { show: 'week' }))).toBe([...HEAD, USAGE, '59m'].join(DOT))
+  })
+
+  describe('presets and templates', () => {
+    test('detailed: the bar and words, split into segments', () => {
+      expect(text(compact({}, config({ preset: 'detailed' })))).toBe(
+        [...HEAD, TODAY_BAR + ' today 6 of 30 +10 saved', 'week 46/100, 2d left', 'session 4%', '59m'].join(DOT),
+      )
+    })
+
+    test("detailed, over budget: the bar's overage and tomorrow's budget", () => {
+      const over = '\u2595' + BAR.repeat(5) + LIGHT.repeat(9) + '\u2502 today 35 of 30 \u2192 25 tmrw'
+      expect(text(compact({ week: 75 }, config({ preset: 'detailed' }))).split(DOT)[3]).toBe(over)
+    })
+
+    test('minimal: usage and the warnings only', () => {
+      expect(text(compact({}, config({ preset: 'minimal' })))).toBe('6/30')
+      expect(text(compact({ context: 80 }, config({ preset: 'minimal' })))).toBe(['6/30', 'ctx 80%'].join(DOT))
+      expect(
+        text(compact({}, config({ preset: 'minimal' }), { show: 'week', outAt: sec('2026-10-08T21:40:00Z') })),
+      ).toBe('6/30 out ~Thu')
+    })
+
+    test('line sets the segments and their order; usage sets the text', () => {
+      const c = config({ line: 'usage project', usage: '{today.left} left of {budget}' })
+      expect(text(compact({}, c))).toBe(['24 left of 30', 'paceline (dev)'].join(DOT))
+    })
+
+    test("today's budget counts down past zero once overspent", () => {
+      const c = config({ line: 'usage', usage: '{today.left}' })
+      expect(compact({ week: 75 }, c)).toEqual([[{ text: '-5', tone: 'red' }]])
+    })
+
+    test('the gauges fill as each limit is used, colored like their figure', () => {
+      const c = config({ line: 'usage', usage: '{today.bar}|{week.bar}|{session.bar}' })
+      expect(compact({ week: 80, session: 90 }, c)).toEqual([
+        // Today: 40 of 30 spent, so over budget: full and red.
+        [{ text: BAR.repeat(10), tone: 'red' }],
+        [
+          { text: BAR.repeat(8), tone: 'yellow' },
+          { text: LIGHT.repeat(2), tone: 'dim' },
+        ],
+        [
+          { text: BAR.repeat(9), tone: 'red' },
+          { text: LIGHT, tone: 'dim' },
+        ],
+      ])
+      // Nothing used is an empty, dim gauge; no reading is no gauge.
+      expect(text(compact({ session: 0 }, config({ line: 'usage', usage: '{session.bar}' })))).toBe(g(0))
+      expect(compact({ session: null }, config({ line: 'usage', usage: '{session.bar}' }))).toEqual([])
+    })
+
+    test('the left forms count down', () => {
+      const c = config({ line: 'usage', usage: '{week.left} {session.left} {today.pct}%' })
+      expect(text(compact({}, c))).toBe('54 96 20%')
+    })
+
+    test('out.in says how long until usage runs out', () => {
+      const c = config({ line: 'usage', usage: 'T {today}[ {out.in}]' })
+      expect(text(compact({}, c, { show: 'week', outAt: sec('2026-10-07T18:20:00Z') }))).toBe('T 6 out in ~6h')
+      expect(text(compact({}, c, { show: 'week', outAt: sec('2026-10-07T12:40:00Z') }))).toBe('T 6 out in ~40m')
+      expect(text(compact({}, c, { show: 'week' }))).toBe('T 6')
+    })
+
+    test('session.reset is the five-hour reset time, dim', () => {
+      const c = config({ line: 'usage', usage: '[S {session}, resets {session.reset}]' })
+      expect(text(compact({}, c))).toBe('S 4, resets 2:30pm')
+      expect(compact({ session: null }, c)).toEqual([])
+    })
+
+    test('decimals: 1 shows tenths', () => {
+      expect(text(compact({ week: 46.4 }, config({ decimals: 1 }))).split(DOT)[3]).toBe(`T ${g(2)} 6.4 / 30.0  W ${g(5)} 46.4  S ${g(0)} 4.0`)
+    })
+
+    test('clock: 24h writes times as 18:00', () => {
+      const c = config({ clock: '24h' })
+      expect(outOf(compact({}, c, { show: 'week', outAt: sec('2026-10-07T18:20:00Z') }))?.text).toBe('out ~18:00')
+    })
+
+    test('thresholds: yellowAt and redAt, in percent used, move the colors', () => {
+      // Today is 20% used: yellow past 10%, red past 15%.
+      expect(compact({}, config({ thresholds: { yellowAt: 10 } }))[3][1].tone).toBe('yellow')
+      expect(compact({}, config({ thresholds: { yellowAt: 10, redAt: 15 } }))[3][1].tone).toBe('red')
+    })
   })
 
   test('progress sits between cache and duration', () => {
@@ -236,9 +358,7 @@ describe('compact layout', () => {
     }
     const line = compact({ context: 80, cacheCold: true }, defaultConfig(), { show: 'week' }, { progress: () => run })
     expect(text(line)).toBe(
-      [...HEAD, TODAY, ...WEEK, 'ctx 80%', 'cache cold: ~2x', 'loop ' + FULL + FULL + EMPTY + ' #2 1/3', '59m'].join(
-        DOT,
-      ),
+      [...HEAD, USAGE, 'ctx 80%', 'cache cold: ~2x', 'loop ' + FULL + FULL + EMPTY + ' #2 1/3', '59m'].join(DOT),
     )
   })
 
@@ -255,23 +375,21 @@ describe('compact layout', () => {
     const inputs: Partial<RenderContext> = { loop: () => loopFile, batch: () => batchState }
 
     test('sit after the other segments and before the duration, loop first', () => {
-      expect(text(compact({}, defaultConfig(), undefined, inputs))).toBe(
-        [...HEAD, TODAY, ...WEEK, LOOP, BATCH, '59m'].join(DOT),
-      )
+      expect(text(compact({}, defaultConfig(), undefined, inputs))).toBe([...HEAD, USAGE, LOOP, BATCH, '59m'].join(DOT))
     })
 
     test('each turns off with its own toggle', () => {
       const noLoop = defaultConfig()
       noLoop.segments.loop = false
-      expect(text(compact({}, noLoop, undefined, inputs))).toBe([...HEAD, TODAY, ...WEEK, BATCH, '59m'].join(DOT))
+      expect(text(compact({}, noLoop, undefined, inputs))).toBe([...HEAD, USAGE, BATCH, '59m'].join(DOT))
       const noBatch = defaultConfig()
       noBatch.segments.batch = false
-      expect(text(compact({}, noBatch, undefined, inputs))).toBe([...HEAD, TODAY, ...WEEK, LOOP, '59m'].join(DOT))
+      expect(text(compact({}, noBatch, undefined, inputs))).toBe([...HEAD, USAGE, LOOP, '59m'].join(DOT))
     })
 
     test('draw nothing when there is no loop or batch', () => {
       const none: Partial<RenderContext> = { loop: () => null, batch: () => null }
-      expect(text(compact({}, defaultConfig(), undefined, none))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
+      expect(text(compact({}, defaultConfig(), undefined, none))).toBe([...HEAD, USAGE, '59m'].join(DOT))
     })
 
     test('the Go layout never draws them', () => {
@@ -285,17 +403,17 @@ describe('compact layout', () => {
 
     test('sits right after the project, dim', () => {
       expect(text(compact({}, defaultConfig(), undefined, inputs))).toBe(
-        [HEAD[0], '12 open', ...HEAD.slice(1), TODAY, ...WEEK, '59m'].join(DOT),
+        [HEAD[0], '12 open', ...HEAD.slice(1), USAGE, '59m'].join(DOT),
       )
       expect(compact({}, defaultConfig(), undefined, inputs)[1]).toEqual([{ text: '12 open', tone: 'dim' }])
     })
 
     test('draws nothing with no count, or with its toggle off', () => {
       const none: Partial<RenderContext> = { issues: () => null }
-      expect(text(compact({}, defaultConfig(), undefined, none))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
+      expect(text(compact({}, defaultConfig(), undefined, none))).toBe([...HEAD, USAGE, '59m'].join(DOT))
       const off = defaultConfig()
       off.segments.issues = false
-      expect(text(compact({}, off, undefined, inputs))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
+      expect(text(compact({}, off, undefined, inputs))).toBe([...HEAD, USAGE, '59m'].join(DOT))
     })
 
     test('the Go layout never draws it', () => {
@@ -310,32 +428,7 @@ describe('compact layout', () => {
     expect(toAnsi(render(payload(), { ...ctx, limits: pick }))).toBe(toAnsi(render(payload(), ctx)))
   })
 
-  test('a pick without an out time changes nothing', () => {
-    expect(text(compact({ session: 80 }, withSession(), { show: 'session' }))).toBe(
-      [...HEAD, 's 80% (resets 2:30pm)', TODAY, ...WEEK, '59m'].join(DOT),
-    )
-    expect(text(compact({}, defaultConfig(), { show: 'week' }))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
-  })
-
-  test('a limit turned off in the config never says when it runs out', () => {
-    const config = defaultConfig()
-    config.segments.week = false
-    const line = compact({}, config, { show: 'week', outAt: sec('2026-10-08T21:40:00Z') })
-    expect(text(line)).toBe([...HEAD, TODAY, '59m'].join(DOT))
-    // The session is off by default, so it never warns unless turned on.
-    expect(text(compact({ session: 80 }, defaultConfig(), { show: 'session', outAt: sec('2026-10-07T13:59:00Z') }))).toBe(
-      [...HEAD, TODAY, ...WEEK, '59m'].join(DOT),
-    )
-  })
-
-  test('without a pick, a session turned on shows before today, as in the Go layout', () => {
-    expect(text(compact({}))).toBe([...HEAD, TODAY, ...WEEK, '59m'].join(DOT))
-    expect(text(compact({}, withSession()))).toBe([...HEAD, 's 4%', TODAY, ...WEEK, '59m'].join(DOT))
-    // The session's reset time shows once its headroom runs low.
-    expect(compact({ session: 80 }, withSession())[3]).toEqual([{ text: 's 80% (resets 2:30pm)', tone: 'yellow' }])
-  })
-
-  test('with no rate limits there is no bar and no warning', () => {
+  test('with no rate limits there is no usage segment', () => {
     const p = payload()
     p.rateLimits = undefined
     const line = render(p, { nowMs: NOW, zone: 'utc', config: defaultConfig(), branch: () => 'dev', compact: true })
