@@ -113,8 +113,9 @@ describe('compact layout', () => {
     ])
   })
 
-  test('over budget, today is red and never equal to the budget', () => {
-    expect(text(compact({ week: 75 })).split(DOT)[3]).toBe(`${OVER_BAR} T 35 / 30  W 75  S 4`)
+  test("over budget, today is red and never equal to the budget, and tomorrow's budget follows", () => {
+    expect(text(compact({ week: 75 })).split(DOT)[3]).toBe(`${OVER_BAR} T 35 / 30 \u2192 25 tmrw  W 75  S 4`)
+    expect(compact({ week: 75 })[3].find(s => s.text.endsWith('tmrw'))).toEqual({ text: '\u2192 25 tmrw', tone: 'red' })
     const today = (week: number) => compact({ week })[3].find(s => /^\d+$/.test(s.text))
     expect(today(75)).toEqual({ text: '35', tone: 'red' })
     // Over budget, the bar's full cells turn red and count the overage.

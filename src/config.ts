@@ -33,7 +33,7 @@ const FULL_LINE = 'project issues model effort fast usage context cache progress
 
 /** The presets `preset` picks from; `compact` is the default. */
 export const PRESETS = {
-  compact: { line: FULL_LINE, usage: '{bar} T {today} / {budget}  W {week}[  S {session}][  {out}]' },
+  compact: { line: FULL_LINE, usage: '{bar} T {today} / {budget}[ {tmrw}]  W {week}[  S {session}][  {out}]' },
   detailed: {
     line: FULL_LINE,
     usage:

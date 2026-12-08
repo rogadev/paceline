@@ -75,7 +75,7 @@ describe('config', () => {
   test('the band defaults to the compact preset', () => {
     const c = defaultConfig()
     expect(c.preset).toBe('compact')
-    expect(c.usage).toBe('{bar} T {today} / {budget}  W {week}[  S {session}][  {out}]')
+    expect(c.usage).toBe('{bar} T {today} / {budget}[ {tmrw}]  W {week}[  S {session}][  {out}]')
     expect(c.line).toEqual([
       'project',
       'issues',

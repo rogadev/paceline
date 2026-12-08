@@ -17,7 +17,7 @@ Colors follow your terminal's palette, with fixed colors for the project name an
 paceline (dev) · Opus 5.5 · high · ▕██████░░░░░░░░│ T 8 / 14  W 43  S 12 · 59m
 ```
 
-The bar is today's budget, with no label: full cells are what's left, and the `│` marker is an even day's share of the week. See [Today's bar](#todays-bar). `T 8 / 14` is today: 8 points spent of today's budget of 14. `W 43` is how much of the week you've used, out of 100, and `S 12` is the same for the five-hour session. Each number turns from green to yellow to red as its budget or limit fills; the budget itself stays plain. If your current pace would use up a limit before it resets, a warning joins the end, `out ~Tue`: the week is forecast to run out on Tuesday. On a normal day, you never see it. See [Run-out warnings](#run-out-warnings).
+The bar is today's budget, with no label: full cells are what's left, and the `│` marker is an even day's share of the week. See [Today's bar](#todays-bar). `T 8 / 14` is today: 8 points spent of today's budget of 14. Once you go over, what tomorrow's budget drops to follows it: `T 17 / 14 → 13 tmrw`. `W 43` is how much of the week you've used, out of 100, and `S 12` is the same for the five-hour session. Each number turns from green to yellow to red as its budget or limit fills; the budget itself stays plain. If your current pace would use up a limit before it resets, a warning joins the end, `out ~Tue`: the week is forecast to run out on Tuesday. On a normal day, you never see it. See [Run-out warnings](#run-out-warnings).
 
 Every point is 1% of your weekly limit, so today's figures and the week's add up. The whole line, and the usage figures in it, can be [rearranged in `paceline.json`](#configuration), with three presets to start from.
 
@@ -64,7 +64,7 @@ To hide the line for a while, click the `[-]` at the right end of the band, or p
 | Model | `Opus 5.5` | The model. |
 | Effort | `high` | The effort level, only when it's above `low` or `medium`. Verbose: `high effort`. |
 | Fast mode | `fast mode` | Only while fast mode is on. |
-| Usage | `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12` | Today's bar, then today's points spent of today's budget, the week's use out of 100, and the session's, then `out ~Tue` when a limit is forecast to run out before it resets. `S` shows only when Claude Code reports a five-hour limit. From three days out, the week's figure turns bold. Its text comes from the [`usage` template](#the-usage-template). |
+| Usage | `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12` | Today's bar, then today's points spent of today's budget, followed by `→ 11 tmrw` once you're over it, the week's use out of 100, and the session's, then `out ~Tue` when a limit is forecast to run out before it resets. `S` shows only when Claude Code reports a five-hour limit. From three days out, the week's figure turns bold. Its text comes from the [`usage` template](#the-usage-template). |
 | Context | `ctx 72%` | Only when the context window is 70% or more full. |
 | Progress | `loop ▰▰▰▰▱ #44 3/5` | Only while an agent reports a long job's progress. See [Progress bar](#progress-bar). |
 | Loop | `loop ▰▰▰▱▱ #44 2/5` | Only during an `/orc-loop` run that doesn't report through the progress tools. See [Loop and batch](#loop-and-batch). |
@@ -141,7 +141,7 @@ paceline reads the same `~/.claude/paceline.json` (or `$CLAUDE_CONFIG_DIR/paceli
 {
   "preset": "compact",
   "line": "project issues model effort fast usage context cache progress loop batch duration",
-  "usage": "{bar} T {today} / {budget}  W {week}[  S {session}][  {out}]",
+  "usage": "{bar} T {today} / {budget}[ {tmrw}]  W {week}[  S {session}][  {out}]",
   "separator": " · ",
   "palette": "standard",
   "clock": "12h",
