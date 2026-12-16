@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { decodeLoopState, loopSegment, loopStatePath, MAX_STATE_BYTES, type LoopState } from '../src/loop.ts'
+import { decodeLoopState, loopSegment, loopStatePath, MAX_STATE_BYTES, newestLoop, type LoopState } from '../src/loop.ts'
 import type { Segment, Tone } from '../src/render.ts'
 
 const FULL = '\u25b0'
@@ -10,6 +10,20 @@ const HOUR = 60 * MINUTE
 const NOW = Date.parse('2026-10-19T12:00:00Z')
 
 const text = (seg: Segment | null) => (seg ? seg.map(s => s.text).join('') : null)
+
+describe('newestLoop', () => {
+  const at = (mtimeMs: number) => ({ state: state({ phase: 'build' }), mtimeMs })
+
+  test('picks the file written last, whichever directory holds it', () => {
+    expect(newestLoop([at(1), at(2)])?.mtimeMs).toBe(2)
+    expect(newestLoop([at(2), at(1)])?.mtimeMs).toBe(2)
+  })
+
+  test('skips a missing file', () => {
+    expect(newestLoop([null, at(1)])?.mtimeMs).toBe(1)
+    expect(newestLoop([null, null])).toBe(null)
+  })
+})
 
 // The spans drawn as cells, as [glyphs, tone] pairs.
 function cells(seg: Segment | null): [string, Tone][] {

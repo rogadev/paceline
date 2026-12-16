@@ -92,6 +92,26 @@ export function progressPath(gitDir: string, session: string): string {
   return `${gitDir}/paceline/${name}`
 }
 
+/**
+ * Returns the file the progress tools write. A session's run goes in the
+ * common git directory, so the run stays found when a `cd` moves the session
+ * into or out of a linked worktree; the session id keeps runs apart there.
+ * The shared run has no id, so it stays in the worktree's own directory.
+ */
+export function progressWritePath(gitDir: string, common: string, session: string): string {
+  return isValidSession(session) ? progressPath(common, session) : progressPath(gitDir, '')
+}
+
+/**
+ * Returns the files that may hold the run to draw, best first: the session's
+ * run, then the shared one. Another tool may write either to a worktree's own
+ * git directory, so both directories are candidates.
+ */
+export function progressReadPaths(gitDir: string, common: string, session: string): string[] {
+  const own = isValidSession(session) ? [progressPath(common, session), progressPath(gitDir, session)] : []
+  return [...new Set([...own, progressPath(gitDir, ''), progressPath(common, '')])]
+}
+
 function isPhase(s: string): s is Phase {
   return (PHASES as readonly string[]).includes(s)
 }

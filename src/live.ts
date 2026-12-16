@@ -11,14 +11,15 @@
 import type { SessionRateLimit, SessionUsage } from 'claude-code'
 
 import type { BatchState } from './batch.ts'
-import type { Config } from './config.ts'
+import type { Config, LinePart } from './config.ts'
 import { explainForecast, type Activity, type ForecastTrace } from './forecast.ts'
+import type { Place } from './gitinfo.ts'
 import type { LoopFile } from './loop.ts'
 import { modelName } from './model.ts'
 import { isValidSnapshot, type Snapshot } from './pace.ts'
 import type { Limit, Payload } from './payload.ts'
 import type { Run } from './progress.ts'
-import { render, type Line, type LimitPick } from './render.ts'
+import { renderNamed, type Line, type LimitPick } from './render.ts'
 
 /** Where this mod keeps today's budget snapshot in its `$.store`. */
 export const SNAPSHOT_KEY = 'day'
@@ -151,6 +152,8 @@ export function chooseSnapshot(
 export type LiveState = {
   snapshot: Snapshot | null
   branch: string
+  /** The repository to name in place of the session's folder, or null when there is none to name. */
+  place: Place | null
   run: Run | null
   /** The repository's `/orc-loop` state file, or null. */
   loop: LoopFile | null
@@ -165,8 +168,9 @@ export type LiveState = {
 }
 
 /**
- * Renders the line in the compact layout and returns it with the limit the
- * forecast picked and the snapshot to save when today's anchor changed.
+ * Renders the line in the compact layout and returns it with each segment's
+ * part name, the limit the forecast picked, and the snapshot to save when
+ * today's anchor changed.
  * Unless the config asks for both limits, the line warns only when the picked
  * limit is forecast to run out before it resets.
  */
@@ -174,7 +178,7 @@ export function renderLive(
   payload: Payload,
   config: Config,
   state: LiveState,
-): { line: Line; pick: LimitPick | null; trace: ForecastTrace | null; save?: Snapshot } {
+): { line: Line; parts: LinePart[]; pick: LimitPick | null; trace: ForecastTrace | null; save?: Snapshot } {
   const forecast =
     config.limits === 'auto'
       ? explainForecast({
@@ -189,7 +193,7 @@ export function renderLive(
       : null
   const pick = forecast?.pick ?? null
   const changed: { save?: Snapshot } = {}
-  const line = render(payload, {
+  const named = renderNamed(payload, {
     nowMs: state.nowMs,
     zone: 'local',
     config,
@@ -198,6 +202,7 @@ export function renderLive(
       changed.save = s
     },
     branch: () => state.branch,
+    place: () => state.place,
     progress: () => state.run,
     loop: () => state.loop,
     batch: () => state.batch,
@@ -205,7 +210,7 @@ export function renderLive(
     compact: true,
     limits: pick ?? undefined,
   })
-  return { line, pick, trace: forecast?.trace ?? null, ...changed }
+  return { line: named.map(s => s.segment), parts: named.map(s => s.part), pick, trace: forecast?.trace ?? null, ...changed }
 }
 
 /** What `debugReport` needs besides the render's own result. */
@@ -233,6 +238,7 @@ export function debugReport(d: DebugInput) {
     now: new Date(d.nowMs).toISOString(),
     utcOffsetMinutes: -new Date(d.nowMs).getTimezoneOffset(),
     limitsMode: d.config.limits,
+    configNotes: d.config.notes,
     readings: {
       session: limit(d.payload.rateLimits?.fiveHour),
       week: limit(d.payload.rateLimits?.sevenDay),

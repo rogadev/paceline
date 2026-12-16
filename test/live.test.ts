@@ -1,12 +1,12 @@
 import type { SessionUsage } from 'claude-code'
 import { describe, expect, test } from 'claude-code/testing'
 
-import { bandTree, type BandElements } from '../src/band.ts'
+import { bandTree, DEFAULT_BAND_STYLE, fitLine, lineWidth, type BandElements, type BandStyle } from '../src/band.ts'
 import { defaultConfig, parseConfig } from '../src/config.ts'
 import { chooseSnapshot, configDirFrom, renderLive, toLimit, toPayload, turnEffort } from '../src/live.ts'
 import { decodeLoopState } from '../src/loop.ts'
 import { modelName } from '../src/model.ts'
-import { render, toAnsi } from '../src/render.ts'
+import { render, toAnsi, type Line } from '../src/render.ts'
 import type { Activity } from '../src/forecast.ts'
 import { clock, dateKey, duration, floorInDay } from '../src/timefmt.ts'
 
@@ -70,6 +70,101 @@ describe('config', () => {
   test('an issuesFormat loses control characters and is capped at 40 characters', () => {
     expect(parseConfig(JSON.stringify({ issuesFormat: '%n\u001b[31m open' })).issuesFormat).toBe('%n[31m open')
     expect(parseConfig(JSON.stringify({ issuesFormat: '%n ' + 'y'.repeat(50) })).issuesFormat).toHaveLength(40)
+  })
+
+  test('the band defaults to the compact preset', () => {
+    const c = defaultConfig()
+    expect(c.preset).toBe('compact')
+    expect(c.usage).toBe('{bar} T {today} / {budget}[ {tmrw}]  W {week}[  S {session}][  {out}]')
+    expect(c.line).toEqual([
+      'project',
+      'issues',
+      'model',
+      'effort',
+      'fast',
+      'usage',
+      'context',
+      'cache',
+      'progress',
+      'loop',
+      'batch',
+      'duration',
+    ])
+    expect(c.separator).toBe(' \u00b7 ')
+    expect(c.palette).toBe('standard')
+    expect(c.clock).toBe('12h')
+    expect(c.decimals).toBe(0)
+    expect(c.notes).toEqual([])
+  })
+
+  test('a preset sets line and usage; line and usage override it', () => {
+    const minimal = parseConfig('{"preset": "minimal"}')
+    expect(minimal.line).toEqual(['usage', 'context', 'cache'])
+    expect(minimal.usage).toBe('{today}/{budget}[ {out}]')
+    const custom = parseConfig('{"preset": "minimal", "line": "usage, model", "usage": "{week}"}')
+    expect(custom.line).toEqual(['usage', 'model'])
+    expect(custom.usageNodes).toEqual([{ kind: 'var', name: 'week' }])
+  })
+
+  test('takes the style keys', () => {
+    const c = parseConfig(
+      JSON.stringify({ separator: ' | ', palette: 'colorblind', clock: '24h', decimals: 1, dropOrder: ['model', 'cache'] }),
+    )
+    expect([c.separator, c.palette, c.clock, c.decimals]).toEqual([' | ', 'colorblind', '24h', 1])
+    expect(c.dropOrder).toEqual(['model', 'cache'])
+    expect(parseConfig('{"dropOrder": []}').dropOrder).toEqual([])
+  })
+
+  test('thresholds in percent used replace the headroom keys', () => {
+    const c = parseConfig('{"thresholds": {"yellowAt": 60, "redAt": 90}}')
+    expect([c.thresholds.headroomGreen, c.thresholds.headroomYellow]).toEqual([40, 10])
+    // One alone keeps the other's default: red past 85% used.
+    expect(parseConfig('{"thresholds": {"yellowAt": 50}}').thresholds.headroomYellow).toBe(15)
+  })
+
+  test('a bad band value keeps the default and says why in notes', () => {
+    const c = parseConfig(
+      JSON.stringify({
+        preset: 'huge',
+        line: 'usage clock',
+        usage: 'T {nope}',
+        separator: '',
+        palette: 'neon',
+        clock: '25h',
+        decimals: 2,
+        dropOrder: ['model', 'model'],
+        thresholds: { yellowAt: 90, redAt: 50 },
+      }),
+    )
+    const d = defaultConfig()
+    expect([c.preset, c.line, c.usage, c.separator, c.palette, c.clock, c.decimals, c.dropOrder]).toEqual([
+      d.preset,
+      d.line,
+      d.usage,
+      d.separator,
+      d.palette,
+      d.clock,
+      d.decimals,
+      d.dropOrder,
+    ])
+    expect(c.thresholds).toEqual(d.thresholds)
+    expect(c.notes).toEqual([
+      'preset is not one of compact, detailed, minimal; using the default',
+      'line names an unknown segment, clock; using the default',
+      'usage unknown variable {nope}; using the default',
+      'separator is not 1 to 8 characters; using the default',
+      'palette is not standard, colorblind, or none; using the default',
+      'clock is not 12h or 24h; using the default',
+      'decimals is not 0 or 1; using the default',
+      'dropOrder names a segment twice; using the default',
+      'thresholds has yellowAt above redAt; using the default',
+    ])
+  })
+
+  test('a usage template past the length limit is refused, not cut short', () => {
+    const c = parseConfig(JSON.stringify({ usage: '{today}' + 'x'.repeat(200) }))
+    expect(c.usage).toBe(defaultConfig().usage)
+    expect(c.notes).toEqual(['usage longer than 200 characters; using the default'])
   })
 
   test('a broken file or a section of the wrong type gives the defaults', () => {
@@ -152,7 +247,7 @@ describe('live adapter', () => {
     expect(toLimit(undefined)).toBe(undefined)
   })
 
-  const state = { snapshot: null, branch: 'dev', run: null, activity: null, nowMs, batch: null, loop: null, issues: null }
+  const state = { snapshot: null, branch: 'dev', place: null, run: null, activity: null, nowMs, batch: null, loop: null, issues: null }
 
   describe('effort from a hook event', () => {
     test("a tool event's effort level is recorded", () => {
@@ -230,6 +325,21 @@ describe('live adapter', () => {
     expect(drawn(12, off)).toBe(drawn(null))
   })
 
+  test('names the repository in place of a worktree folder', () => {
+    const inWorktree = { ...figures, cwd: 'C:\\r\\estimator\\.claude\\worktrees\\agent-a40fbea553db26743' }
+    const place = { name: 'estimator', worktree: true }
+    const branch = 'worktree-agent-a40fbea553db26743'
+    const drawn = toAnsi(renderLive(toPayload(inWorktree), defaultConfig(), { ...state, branch, place }).line, true)
+    expect(drawn.startsWith('estimator (worktree: agent-a40f) \u00b7 Opus 5.5')).toBe(true)
+  })
+
+  test('names the repository in place of a subfolder', () => {
+    const inSubfolder = { ...figures, cwd: 'C:\\r\\estimator\\src' }
+    const place = { name: 'estimator', worktree: false }
+    const drawn = toAnsi(renderLive(toPayload(inSubfolder), defaultConfig(), { ...state, place }).line, true)
+    expect(drawn.startsWith('estimator (dev) \u00b7 Opus 5.5')).toBe(true)
+  })
+
   test('renders the whole line, compact, and anchors today', () => {
     const p = toPayload(figures)
     const { line, save, pick } = renderLive(p, defaultConfig(), state)
@@ -237,29 +347,30 @@ describe('live adapter', () => {
     // Neither limit runs out, so neither warns; the session ends its window
     // closer to 100%.
     expect(pick).toEqual({ show: 'session' })
-    // The budget is longer than the bar's 28 cells, so the bar scales down,
-    // marker included. Where the marker falls, and the budget and savings
-    // figures, depend on the local time of day, which follows the time zone
-    // the test runs in. So check the bar's shape and the rest of the line.
+    // Today's budget depends on the local time of day, which follows the time
+    // zone the test runs in, so it and today's bar are matched rather than
+    // spelled out.
     const text = toAnsi(line, true)
-    const bar = /\u2595(\u2588*)\u2502(\u2588*)\u258f/.exec(text)
-    expect(bar).not.toBe(null)
-    expect(bar![1].length + bar![2].length).toBe(28)
-    expect(text.replace(bar![0], 'BAR').replace(/ 0\/\d+ \+\d+ saved/, ' BUDGET')).toBe(
-      'techcentral (dev) \u00b7 Opus 5.5 \u00b7 high \u00b7 Today: BAR BUDGET \u00b7 w 4/100 \u00b7 3d left \u00b7 ctx 72% \u00b7 16m',
+    expect(text.replace(/\u2595\S*/, 'BAR').replace(/ 0 \/ \d+ /, ' 0 / BUDGET ')).toBe(
+      'techcentral (dev) \u00b7 Opus 5.5 \u00b7 high \u00b7 BAR T 0 / BUDGET  W 4  S 16 \u00b7 ctx 72% \u00b7 16m',
     )
   })
 
-  test('limits "both" shows a session turned on before today', () => {
-    const config = defaultConfig()
-    config.limits = 'both'
-    config.segments.session = true
-    const { line, pick } = renderLive(toPayload(figures), config, state)
-    expect(pick).toBe(null)
-    expect(toAnsi(line, true).startsWith('techcentral (dev) \u00b7 Opus 5.5 \u00b7 high \u00b7 s 16% \u00b7 Today: ')).toBe(true)
+  test('returns each segment with the name of its part', () => {
+    const { line, parts } = renderLive(toPayload(figures), defaultConfig(), state)
+    expect(parts).toEqual(['project', 'model', 'effort', 'usage', 'context', 'duration'])
+    expect(parts.length).toBe(line.length)
   })
 
-  test('a week forecast to run out says when, after the week figure', () => {
+  test('limits "both" still draws the session from its reading, with no forecast', () => {
+    const config = defaultConfig()
+    config.limits = 'both'
+    const { line, pick } = renderLive(toPayload(figures), config, state)
+    expect(pick).toBe(null)
+    expect(toAnsi(line, true)).toMatch(/ \u00b7 \u2595\S* T 0 \/ \d+  W 4  S 16 \u00b7 /)
+  })
+
+  test('a week forecast to run out says when, at the end of the usage segment', () => {
     // Agents running around the clock: every hour active for a week, 14.4
     // points spent today, 40 points left, and two days to the reset.
     const now = Date.parse('2026-10-07T12:00:00Z')
@@ -286,9 +397,11 @@ describe('live adapter', () => {
     const { line, pick } = renderLive(p, defaultConfig(), { ...state, nowMs: now, snapshot, activity })
     expect(pick?.show).toBe('week')
     expect(pick?.outAt).toBeDefined()
-    const figure = line.findIndex(segment => segment[0].text === 'w 60/100')
-    expect(line[figure + 1].length).toBe(1)
-    expect(line[figure + 1][0].text.startsWith('out ~')).toBe(true)
+    const usageSegment = line.find(segment => segment.some(s => s.text === ' T '))!
+    const week = usageSegment.findIndex(s => s.text === '60')
+    expect(week).toBeGreaterThan(0)
+    expect(usageSegment.at(-1)!.text.startsWith('out ~')).toBe(true)
+    expect(usageSegment.findIndex(s => s.text.startsWith('out ~'))).toBeGreaterThan(week)
   })
 
   test("the Go paceline's anchor wins only for the same day and week", () => {
@@ -353,5 +466,76 @@ describe('band', () => {
       (bandTree(line, el, surface) as unknown as Node).props.paddingLeft
     expect(pad('terminal')).toBe(2)
     expect(pad('desktop')).toBeUndefined()
+  })
+
+  test('draws the configured separator', () => {
+    const style: BandStyle = { ...DEFAULT_BAND_STYLE, separator: ' | ' }
+    const tree = bandTree(line, el, 'terminal', style) as unknown as Node
+    const second = (tree.props.children as Node[])[1].props.children as Node[]
+    expect(second[0].props).toEqual({ color: '#767676', children: [' | '] })
+  })
+
+  describe('palettes', () => {
+    const one = (tone: 'green' | 'yellow' | 'red' | 'dim' | 'cyan', palette: BandStyle['palette'], surface: 'terminal' | 'desktop' = 'terminal') => {
+      const tree = bandTree([[{ text: 'x', tone }]], el, surface, { ...DEFAULT_BAND_STYLE, palette }) as unknown as Node
+      const { children: _, ...props } = ((tree.props.children as Node[])[0].props.children as Node[])[0].props
+      return props
+    }
+
+    test('standard keeps the terminal palette', () => {
+      expect(one('green', 'standard')).toEqual({ color: 'green' })
+      expect(one('yellow', 'standard', 'desktop')).toEqual({ color: '#c99a1a' })
+    })
+
+    test('colorblind uses blue, orange, and bold vermilion', () => {
+      expect(one('green', 'colorblind')).toEqual({ color: '#56b4e9' })
+      expect(one('green', 'colorblind', 'desktop')).toEqual({ color: '#0072b2' })
+      expect(one('yellow', 'colorblind')).toEqual({ color: '#e69f00' })
+      expect(one('red', 'colorblind')).toEqual({ color: '#d55e00', bold: true })
+      // Tones that carry no warning keep their colors.
+      expect(one('cyan', 'colorblind')).toEqual({ color: 'cyan' })
+    })
+
+    test('none drops every color but keeps dim text gray', () => {
+      expect(one('red', 'none')).toEqual({})
+      expect(one('cyan', 'none')).toEqual({})
+      expect(one('dim', 'none')).toEqual({ color: '#767676' })
+    })
+  })
+
+  describe('fitting the width', () => {
+    const seg = (text: string) => [{ text, tone: 'plain' as const }]
+    // 10 + 3 + 5 + 3 + 6 + 3 + 3 = 33 cells.
+    const wide: Line = [seg('paceline!!'), seg('Opus5'), seg('T 6/30'), seg('59m')]
+    const parts = ['project', 'model', 'usage', 'duration'] as const
+    const style: BandStyle = { ...DEFAULT_BAND_STYLE, dropOrder: ['duration', 'model', 'project'] }
+    const kept = (columns: number) => fitLine(wide, parts, columns, style).parts
+
+    test('measures segments and separators in cells', () => {
+      expect(lineWidth(wide, ' \u00b7 ')).toBe(33)
+      expect(lineWidth([], ' \u00b7 ')).toBe(0)
+    })
+
+    test('drops parts in dropOrder until the line fits', () => {
+      expect(kept(33)).toEqual(['project', 'model', 'usage', 'duration'])
+      expect(kept(32)).toEqual(['project', 'model', 'usage'])
+      expect(kept(24)).toEqual(['project', 'usage'])
+      expect(kept(10)).toEqual(['usage'])
+    })
+
+    test('never drops a part not in dropOrder; the band wraps it instead', () => {
+      expect(kept(2)).toEqual(['usage'])
+      expect(fitLine(wide, parts, 2, DEFAULT_BAND_STYLE).parts).toEqual([...parts])
+    })
+
+    test('the band leaves room for the indent and the [-] control', () => {
+      const drawn = (columns: number) =>
+        ((bandTree(wide, el, 'terminal', style, { parts, columns }) as unknown as Node).props.children as Node[]).length
+      // 33 cells, plus 2 for the indent and 4 at the right edge.
+      expect(drawn(39)).toBe(4)
+      expect(drawn(38)).toBe(3)
+      // Without part names to match, nothing is dropped.
+      expect(((bandTree(wide, el, 'terminal', style, { parts: [], columns: 10 }) as unknown as Node).props.children as Node[]).length).toBe(4)
+    })
   })
 })
