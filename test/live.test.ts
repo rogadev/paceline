@@ -247,7 +247,7 @@ describe('live adapter', () => {
     expect(toLimit(undefined)).toBe(undefined)
   })
 
-  const state = { snapshot: null, branch: 'dev', run: null, activity: null, nowMs, batch: null, loop: null, issues: null }
+  const state = { snapshot: null, branch: 'dev', place: null, run: null, activity: null, nowMs, batch: null, loop: null, issues: null }
 
   describe('effort from a hook event', () => {
     test("a tool event's effort level is recorded", () => {
@@ -323,6 +323,21 @@ describe('live adapter', () => {
     expect(drawn(3, custom).includes(' \u00b7 3 issues \u00b7 ')).toBe(true)
     const off = parseConfig('{"segments": {"issues": false}}')
     expect(drawn(12, off)).toBe(drawn(null))
+  })
+
+  test('names the repository in place of a worktree folder', () => {
+    const inWorktree = { ...figures, cwd: 'C:\\r\\estimator\\.claude\\worktrees\\agent-a40fbea553db26743' }
+    const place = { name: 'estimator', worktree: true }
+    const branch = 'worktree-agent-a40fbea553db26743'
+    const drawn = toAnsi(renderLive(toPayload(inWorktree), defaultConfig(), { ...state, branch, place }).line, true)
+    expect(drawn.startsWith('estimator (worktree: agent-a40f) \u00b7 Opus 5.5')).toBe(true)
+  })
+
+  test('names the repository in place of a subfolder', () => {
+    const inSubfolder = { ...figures, cwd: 'C:\\r\\estimator\\src' }
+    const place = { name: 'estimator', worktree: false }
+    const drawn = toAnsi(renderLive(toPayload(inSubfolder), defaultConfig(), { ...state, place }).line, true)
+    expect(drawn.startsWith('estimator (dev) \u00b7 Opus 5.5')).toBe(true)
   })
 
   test('renders the whole line, compact, and anchors today', () => {

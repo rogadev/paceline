@@ -6,6 +6,7 @@ import {
   commonDir,
   findRepo,
   mayWriteRepo,
+  placeOf,
   readHead,
   resolveRef,
   type GitFs,
@@ -73,6 +74,38 @@ describe('git branch', () => {
     expect(await findRepo(fs, 'C:/nowhere/at/all')).toBe(null)
     expect(await findRepo(fs, '/nowhere')).toBe(null)
     expect(await branchIn(fs, '')).toBe('')
+  })
+})
+
+describe('placeOf', () => {
+  const HOME = 'C:\\Users\\me'
+
+  test("names a linked worktree's repository", async () => {
+    const workTree = 'C:/r/estimator/.claude/worktrees/agent-a40fbea553db26743'
+    const gitDir = 'C:/r/estimator/.git/worktrees/agent-a40fbea553db26743'
+    const common = await commonDir(fakeFs({ [`${gitDir}/commondir`]: '../..\n' }), gitDir)
+    expect(placeOf({ gitDir, workTree }, common, HOME)).toEqual({ name: 'estimator', worktree: true })
+  })
+
+  test('names a worktree of a bare repository', () => {
+    const repo = { gitDir: '/r/app.git/worktrees/x', workTree: '/w/x' }
+    expect(placeOf(repo, '/r/app.git', '')?.name).toBe('app')
+    expect(placeOf(repo, '/r/app/.bare', '')?.name).toBe('app')
+  })
+
+  test('names the repository from anywhere in its main work tree', async () => {
+    const fs = fakeFs({}, ['C:/r/estimator/.git'])
+    for (const cwd of ['C:\\r\\estimator', 'C:\\r\\estimator\\src\\lib']) {
+      const repo = await findRepo(fs, cwd)
+      expect(placeOf(repo!, repo!.gitDir, HOME)).toEqual({ name: 'estimator', worktree: false })
+    }
+  })
+
+  test('names no repository that holds the home folder, only ones under it', () => {
+    const at = (workTree: string) => placeOf({ gitDir: `${workTree}/.git`, workTree }, `${workTree}/.git`, HOME)
+    expect(at('c:/users/me')).toBe(null)
+    expect(at('C:/Users')).toBe(null)
+    expect(at('C:/Users/me/code/app')?.name).toBe('app')
   })
 })
 

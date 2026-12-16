@@ -6,6 +6,8 @@ import {
   isValidSession,
   parseRun,
   progressPath,
+  progressReadPaths,
+  progressWritePath,
   type ProgressTool,
   type ProgressWrite,
 } from '../src/progress.ts'
@@ -1151,6 +1153,40 @@ describe('parseRun', () => {
     const run = { ...lower, steps: [{ ...lower.steps[0], stage: '' }] }
     const text = JSON.stringify(run).replace('"stages":["x","y"]', '"stages":["x","y"],"Stages":null')
     expect(parseRun(text)?.steps[0].stages).toEqual([])
+  })
+})
+
+describe("a session's progress file in a linked worktree", () => {
+  const COMMON = '/r/app/.git'
+  const LINKED = `${COMMON}/worktrees/agent-1`
+
+  test('is the same file from the main work tree and every worktree', () => {
+    const want = `${COMMON}/paceline/progress-s1.json`
+    for (const gitDir of [COMMON, LINKED, `${COMMON}/worktrees/epic-50`]) {
+      expect(progressWritePath(gitDir, COMMON, 's1')).toBe(want)
+      expect(progressReadPaths(gitDir, COMMON, 's1')[0]).toBe(want)
+    }
+  })
+
+  test("falls back to the worktree's own file, then the shared runs", () => {
+    expect(progressReadPaths(LINKED, COMMON, 's1')).toEqual([
+      `${COMMON}/paceline/progress-s1.json`,
+      `${LINKED}/paceline/progress-s1.json`,
+      `${LINKED}/paceline/progress.json`,
+      `${COMMON}/paceline/progress.json`,
+    ])
+  })
+
+  test('outside a worktree, reads each file once', () => {
+    expect(progressReadPaths(COMMON, COMMON, 's1')).toEqual([
+      `${COMMON}/paceline/progress-s1.json`,
+      `${COMMON}/paceline/progress.json`,
+    ])
+  })
+
+  test("without a usable session id, a run stays in the worktree's own directory", () => {
+    expect(progressWritePath(LINKED, COMMON, '../x')).toBe(`${LINKED}/paceline/progress.json`)
+    expect(progressReadPaths(LINKED, COMMON, '../x')[0]).toBe(`${LINKED}/paceline/progress.json`)
   })
 })
 

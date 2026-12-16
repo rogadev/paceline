@@ -72,6 +72,14 @@ export function loopStatePath(gitDir: string): string {
   return `${gitDir}/orc-loop/state.json`
 }
 
+/**
+ * Picks the state file written last. A session in a linked worktree may have
+ * one in the worktree's git directory and one in the main work tree's.
+ */
+export function newestLoop(files: readonly (LoopFile | null)[]): LoopFile | null {
+  return files.reduce((best, file) => (file !== null && (best === null || file.mtimeMs > best.mtimeMs) ? file : best), null)
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }

@@ -27,6 +27,7 @@ import {
   commonDir,
   findRepo,
   mayWriteRepo,
+  placeOf,
   readHead,
   resolveRef,
   type GitFs,
@@ -61,16 +62,16 @@ import {
   turnEffort,
   type DebugInput,
 } from '../src/live.ts'
-import { MAX_STATE_BYTES, decodeLoopState, loopStatePath, type LoopFile } from '../src/loop.ts'
+import { MAX_STATE_BYTES, decodeLoopState, loopStatePath, newestLoop, type LoopFile } from '../src/loop.ts'
 import type { Snapshot } from '../src/pace.ts'
 import type { Limit, Payload } from '../src/payload.ts'
 import {
   MAX_FILE_BYTES,
   applyProgressCall,
   decodeProgressCall,
-  isValidSession,
   parseRun,
-  progressPath,
+  progressReadPaths,
+  progressWritePath,
   type ProgressTool,
   type Run,
 } from '../src/progress.ts'
@@ -160,19 +161,25 @@ async function kindOf($: EngineInterface, path: string): Promise<'file' | 'dir' 
 }
 
 /** Loads the repository's progress run for this session, or the shared run. */
-async function loadProgress($: EngineInterface, gitDir: string, session: string): Promise<Run | null> {
+async function loadProgress($: EngineInterface, gitDir: string, common: string, session: string): Promise<Run | null> {
   if (gitDir === '') return null
-  for (const id of isValidSession(session) ? [session, ''] : ['']) {
-    const text = await readSmall($, progressPath(gitDir, id), MAX_FILE_BYTES)
+  for (const path of progressReadPaths(gitDir, common, session)) {
+    const text = await readSmall($, path, MAX_FILE_BYTES)
     const run = text === null ? null : parseRun(text)
     if (run) return run
   }
   return null
 }
 
-/** Loads the repository's `/orc-loop` state file, decoded, or null when it is missing or unreadable. */
-async function loadLoop($: EngineInterface, gitDir: string): Promise<LoopFile | null> {
+/** Loads the `/orc-loop` state written last, in the session's git directory or the common one. */
+async function loadLoop($: EngineInterface, gitDir: string, common: string): Promise<LoopFile | null> {
   if (gitDir === '') return null
+  const dirs = [...new Set([gitDir, common])]
+  return newestLoop(await Promise.all(dirs.map(dir => readLoop($, dir))))
+}
+
+/** Reads one git directory's `/orc-loop` state file, decoded, or null when it is missing or unreadable. */
+async function readLoop($: EngineInterface, gitDir: string): Promise<LoopFile | null> {
   const file = await readStamped($, loopStatePath(gitDir), MAX_STATE_BYTES)
   if (file === null) return null
   const state = decodeLoopState(file.text)
@@ -324,15 +331,18 @@ async function readFigures(
   return { payload, cwd, sessionId, nowMs }
 }
 
-/** Gets Claude Code's config directory, with the `USERPROFILE` it read on the way. */
-async function readConfigDir($: EngineInterface): Promise<{ dir: string; userProfile: string | undefined }> {
+/** Gets Claude Code's config directory, with the `USERPROFILE` and home folder it read on the way. */
+async function readConfigDir(
+  $: EngineInterface,
+): Promise<{ dir: string; userProfile: string | undefined; home: string }> {
   const userProfile = await $.env.get('USERPROFILE')
+  const home = await $.env.get('HOME')
   const dir = configDirFrom({
     claudeConfigDir: await $.env.get('CLAUDE_CONFIG_DIR'),
     userProfile,
-    home: await $.env.get('HOME'),
+    home,
   })
-  return { dir, userProfile }
+  return { dir, userProfile, home: userProfile || home || '' }
 }
 
 /**
@@ -358,7 +368,7 @@ async function readDaySnapshot(
 /** Asks the session for its figures and renders the line. */
 async function liveLine($: EngineInterface): Promise<Line> {
   const { payload, cwd, sessionId, nowMs } = await readFigures($)
-  const { dir, userProfile } = await readConfigDir($)
+  const { dir, userProfile, home } = await readConfigDir($)
 
   const fs = gitFsOf($)
   const [configText, day, storedActivity, legacyActivity, repo, hostGitDir, hostWorkTree] =
@@ -375,12 +385,14 @@ async function liveLine($: EngineInterface): Promise<Line> {
   // batch turned off starts no git, and the issues segment turned off starts no gh.
   const config = configText === null ? defaultConfig() : parseConfig(configText)
   const gitDir = repo?.gitDir ?? ''
+  const common = repo === null ? '' : await commonDir(fs, gitDir)
+  const place = repo === null ? null : placeOf(repo, common, home)
   const allowed = batchAllowed(config.segments.batch, { gitDir: hostGitDir, workTree: hostWorkTree, userProfile }, dir)
   const issuesOn = config.segments.issues && repo !== null && isAbsoluteHostDir(dir, userProfile)
   const [branch, run, loop, batchRefs, github] = await Promise.all([
     branchIn(fs, gitDir),
-    loadProgress($, gitDir, sessionId),
-    config.segments.loop ? loadLoop($, gitDir) : null,
+    loadProgress($, gitDir, common, sessionId),
+    config.segments.loop ? loadLoop($, gitDir, common) : null,
     allowed && repo !== null ? readBatchRefs($, fs, repo) : null,
     issuesOn ? readGitHubRepo($, fs, gitDir) : null,
   ])
@@ -400,6 +412,7 @@ async function liveLine($: EngineInterface): Promise<Line> {
   const state = {
     snapshot,
     branch,
+    place,
     run,
     loop,
     batch,
@@ -528,8 +541,12 @@ async function serveProgress($: EngineInterface, tool: ProgressTool, args: unkno
   if ('error' in decoded) return { deny: decoded.error }
   const found = await progressGitDir($, decoded.cwd)
   if ('error' in found) return { deny: found.error }
-  const [sessionId, nowMs] = await Promise.all([$.session.id(), $.clock.now()])
-  const path = progressPath(found.gitDir, isValidSession(sessionId) ? sessionId : '')
+  const [sessionId, nowMs, common] = await Promise.all([
+    $.session.id(),
+    $.clock.now(),
+    commonDir(gitFsOf($), found.gitDir),
+  ])
+  const path = progressWritePath(found.gitDir, common, sessionId)
   if (!(await progressPathSafe($, path))) return { deny: `${path} is a link or not a plain file; not writing to it` }
   const write = applyProgressCall(decoded.call, await readProgressFile($, path), nowMs)
   if ('error' in write) return { deny: write.error }

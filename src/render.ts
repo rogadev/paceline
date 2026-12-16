@@ -10,6 +10,7 @@
 
 import { batchSegment, type BatchState } from './batch.ts'
 import { headroomLevel, projectSlot, slotColor, type RGB } from './color.ts'
+import type { Place } from './gitinfo.ts'
 import type { Config, LinePart } from './config.ts'
 import { issuesText } from './issues.ts'
 import { loopSegment, type LoopFile } from './loop.ts'
@@ -107,6 +108,8 @@ export type RenderContext = {
   saveSnapshot?: (s: Snapshot) => void
   /** The git branch of the repository holding `dir`, or `''`. */
   branch?: (dir: string) => string
+  /** The repository to name in place of the session's folder, or null. Only the compact layout draws it. */
+  place?: () => Place | null
   /** The progress run of the repository holding `dir`, or null. */
   progress?: (dir: string) => Run | null
   /** The `/orc-loop` state file of the session's repository, or null. Only the compact layout draws it. */
@@ -263,19 +266,34 @@ export function renderNamed(p: Payload, ctx: RenderContext): NamedSegment[] {
   return GO_ORDER.flatMap(part => named(part, goName(part)))
 }
 
-// Folder, colored by project. The color comes from the project root, so a
-// subfolder keeps its project's color.
+// The project and its branch. The Go layout names the folder, colored by the
+// project root. The compact layout names the repository, colored by that name,
+// and falls back to the folder outside one.
 function project(p: Payload, ctx: RenderContext): Segment | null {
   const dir = workDir(p)
   if (dir === '') return null
-  const projectDir = p.workspace?.projectDir || dir
-  const slot = projectSlot(leaf(projectDir), ctx.config.projectSlots)
-  const segment: Segment = [span(clean(leaf(dir), 64), slotColor(slot))]
+  const place = (ctx.compact && ctx.place?.()) || null
+  const slot = projectSlot(place?.name ?? leaf(p.workspace?.projectDir || dir), ctx.config.projectSlots)
+  const segment: Segment = [span(clean(place?.name ?? leaf(dir), 64), slotColor(slot))]
   if (ctx.config.segments.branch && ctx.branch) {
     const branch = clean(ctx.branch(dir), 40)
-    if (branch !== '') segment.push(span(' '), span('(', 'dim'), span(branch), span(')', 'dim'))
+    if (place?.worktree) segment.push(span(' '), ...worktreeLabel(branch))
+    else if (branch !== '') segment.push(span(' '), span('(', 'dim'), span(branch), span(')', 'dim'))
   }
   return segment
+}
+
+// Claude Code names a worktree's branch `worktree-<name>`, and an isolated
+// agent's worktree `agent-<hex id>`.
+const WORKTREE_BRANCH = /^worktree-(?=.)/
+const AGENT_WORKTREE = /^(agent-[0-9a-f]{4})[0-9a-f]{4,}$/
+
+// "(worktree: agent-a40f)": the branch without the prefix the label already
+// says, and an agent's id cut to enough digits to tell agents apart.
+function worktreeLabel(branch: string): Span[] {
+  const name = branch.replace(WORKTREE_BRANCH, '').replace(AGENT_WORKTREE, '$1')
+  if (name === '') return [span('(worktree)', 'dim')]
+  return [span('(worktree: ', 'dim'), span(name), span(')', 'dim')]
 }
 
 // The model, minus any "(1M context)"-style suffix.

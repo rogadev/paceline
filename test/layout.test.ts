@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { BatchState } from '../src/batch.ts'
+import { slotColor } from '../src/color.ts'
 import { defaultConfig, parseConfig, type Config } from '../src/config.ts'
 import { decodeLoopState, type LoopFile } from '../src/loop.ts'
 import type { Snapshot } from '../src/pace.ts'
@@ -83,6 +84,48 @@ function compact(
 const text = (line: Line) => toAnsi(line, true)
 const config = (doc: object) => parseConfig(JSON.stringify(doc))
 const outOf = (line: Line): Span | undefined => line.flat().find(s => s.text.startsWith('out '))
+
+describe('the project, named by its repository', () => {
+  const project = (more: Partial<RenderContext>, c: Config = defaultConfig()) => compact({}, c, undefined, more)[0]
+  const worktree = (branch: string, c?: Config) =>
+    text([project({ place: () => ({ name: 'estimator', worktree: true }), branch: () => branch }, c)])
+
+  test('labels the worktree by its branch, without repeating "worktree"', () => {
+    expect(worktree('orc/epic-50')).toBe('estimator (worktree: orc/epic-50)')
+    expect(worktree('worktree-day-journal')).toBe('estimator (worktree: day-journal)')
+    expect(worktree('detached 941a425')).toBe('estimator (worktree: detached 941a425)')
+  })
+
+  test("cuts an agent's id short, and only an agent's", () => {
+    expect(worktree('worktree-agent-a40fbea553db26743')).toBe('estimator (worktree: agent-a40f)')
+    expect(worktree('agent-dashboard')).toBe('estimator (worktree: agent-dashboard)')
+  })
+
+  test('says worktree when the branch is unknown, and nothing when branches are off', () => {
+    expect(worktree('')).toBe('estimator (worktree)')
+    expect(worktree('dev', config({ segments: { branch: false } }))).toBe('estimator')
+  })
+
+  test('takes its color from the repository it names', () => {
+    const pinned = config({ projectSlots: { paceline: 1, estimator: 7 } })
+    expect(project({}, pinned)[0].tone).toEqual(slotColor(1))
+    for (const worktree of [true, false]) {
+      expect(project({ place: () => ({ name: 'estimator', worktree }) }, pinned)[0]).toEqual({
+        text: 'estimator',
+        tone: slotColor(7),
+      })
+    }
+  })
+
+  test('outside a worktree, the branch shows as usual', () => {
+    expect(text([project({ place: () => ({ name: 'summit', worktree: false }) })])).toBe('summit (dev)')
+  })
+
+  test('the Go layout keeps the folder', () => {
+    const place = () => ({ name: 'estimator', worktree: true })
+    expect(text(compact({}, defaultConfig(), undefined, { place, compact: false }))).toContain('paceline (dev)')
+  })
+})
 
 describe('compact layout', () => {
   test('project, model, and effort lead, then the usage segment', () => {

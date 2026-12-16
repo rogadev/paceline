@@ -17,6 +17,13 @@ export type GitFs = {
 /** A repository found from a folder: its git directory and the work tree that holds `.git`. */
 export type Repo = { gitDir: string; workTree: string }
 
+/** The repository the line names in place of the session's folder. */
+export type Place = {
+  name: string
+  /** Whether the session sits in one of the repository's linked worktrees. */
+  worktree: boolean
+}
+
 /** What HEAD names: a branch, with a null sha while the branch has no commit yet, or a detached commit. */
 export type Head =
   | {
@@ -180,6 +187,35 @@ export async function commonDir(fs: GitFs, gitDir: string): Promise<string> {
   const target = slashPath(line?.trim() ?? '')
   if (target === '') return gitDir
   return isAbsolute(target) ? target : resolvePath(gitDir, target)
+}
+
+// The name of the repository whose common git directory is `common`: the folder
+// holding `.git` (or a hidden bare folder such as `.bare`), or a bare
+// repository's own name without its `.git` suffix.
+function repoName(common: string): string {
+  const name = common.slice(common.lastIndexOf('/') + 1)
+  if (!name.startsWith('.')) return name.replace(/\.git$/, '')
+  const holder = parent(common)
+  return holder.slice(holder.lastIndexOf('/') + 1)
+}
+
+/**
+ * Gets the repository to name on the line. A session's folder alone can
+ * mislead: a shell `cd` leaves the session in a subfolder, in another
+ * repository, or in a linked worktree whose folder name
+ * (`agent-a40fbea553db26743`) says nothing about the project.
+ *
+ * @param common - The repository's common git directory, from `commonDir`.
+ * @param home - The user's home folder, or `''` when it isn't known.
+ * @returns The repository, or null when its work tree is the home folder or
+ *     holds it. A repository there (dotfiles, for example) isn't the project of
+ *     every folder under it.
+ */
+export function placeOf(repo: Repo, common: string, home: string): Place | null {
+  const worktree = common !== repo.gitDir
+  if (!worktree && home !== '' && isWithin(home, repo.workTree)) return null
+  const name = worktree ? repoName(common) : repo.workTree.slice(repo.workTree.lastIndexOf('/') + 1)
+  return name === '' ? null : { name, worktree }
 }
 
 /**

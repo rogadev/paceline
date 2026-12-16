@@ -13,6 +13,7 @@ import type { SessionRateLimit, SessionUsage } from 'claude-code'
 import type { BatchState } from './batch.ts'
 import type { Config, LinePart } from './config.ts'
 import { explainForecast, type Activity, type ForecastTrace } from './forecast.ts'
+import type { Place } from './gitinfo.ts'
 import type { LoopFile } from './loop.ts'
 import { modelName } from './model.ts'
 import { isValidSnapshot, type Snapshot } from './pace.ts'
@@ -151,6 +152,8 @@ export function chooseSnapshot(
 export type LiveState = {
   snapshot: Snapshot | null
   branch: string
+  /** The repository to name in place of the session's folder, or null when there is none to name. */
+  place: Place | null
   run: Run | null
   /** The repository's `/orc-loop` state file, or null. */
   loop: LoopFile | null
@@ -199,6 +202,7 @@ export function renderLive(
       changed.save = s
     },
     branch: () => state.branch,
+    place: () => state.place,
     progress: () => state.run,
     loop: () => state.loop,
     batch: () => state.batch,

@@ -59,7 +59,7 @@ To hide the line for a while, click the `[-]` at the right end of the band, or p
 
 | Segment | Example | Shows |
 |---|---|---|
-| Project | `paceline (dev)` | The folder, in a color unique to the project, and the git branch. Always first. |
+| Project | `paceline (dev)` | The repository, or the folder outside one, in a color unique to the project, and the git branch. Always first. In a git worktree, which worktree: `paceline (worktree: agent-a40f)`. See [Worktrees and other repositories](#worktrees-and-other-repositories). |
 | Open issues | `12 open` | How many issues are open on the repository's GitHub `origin`, when `gh` is installed and signed in. See [Open issues](#open-issues). |
 | Model | `Opus 5.5` | The model. |
 | Effort | `high` | The effort level, only when it's above `low` or `medium`. Verbose: `high effort`. |
@@ -83,7 +83,17 @@ The bar leads the usage segment in the `compact` and `detailed` [presets](#prese
 - **Past the budget**, the numbers turn red, the full cells turn red and count the overage, and `→ 11 tmrw` shows what tomorrow's budget drops to. On the last day, `out ~4pm` shows when the week runs out at today's pace instead.
 - A bar longer than 28 cells scales down to fit, marker included.
 
-**Project colors** come from a hash of the project folder name, mapped to one of 12 evenly spaced hues in the OKLCH color space, so every color is equally bright. A project keeps its color everywhere, including its subfolders, and it's the same color the Go paceline gives it.
+**Project colors** come from a hash of the repository's folder name (or the folder's, outside a repository), mapped to one of 12 evenly spaced hues in the OKLCH color space, so every color is equally bright. A project keeps its color everywhere, including its subfolders, and it's the same color the Go paceline gives it.
+
+### Worktrees and other repositories
+
+When Claude runs `cd` during a session, the line follows it. It always names the repository rather than the folder, so you can tell which project you're looking at:
+
+- **In a subfolder**, the line still shows the repository: `estimator (dev)`, not `src (dev)`.
+- **In a linked git worktree**, it shows the repository the worktree belongs to, in that project's color, then the worktree's branch: `estimator (worktree: orc/epic-50)`. Claude Code's own `worktree-` branch prefix is left off, and a subagent's long id is cut to four digits: `estimator (worktree: agent-a40f)`.
+- **In another repository**, it shows that repository's name, color, and branch.
+
+Outside a repository, the line shows the folder. A repository at your home folder or above it, such as one for dotfiles, doesn't count, so the folders under it keep their own names.
 
 ### Every state
 
@@ -126,7 +136,7 @@ If you use an API key instead of a subscription, Claude Code reports no rate lim
 ### How it differs from the Go status line
 
 - **It draws above the prompt**, in the band mods share, not in the status line under it. A plugin can't set your status line, so the two can run side by side.
-- **A compact layout.** It puts the project ahead of the model, shows effort as the bare level, `high`, instead of `high effort`, folds the session, today, and the week into one [usage segment](#the-usage-template), `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12`, and says when a limit [runs out early](#run-out-warnings). The `detailed` [preset](#presets) is closest to the Go line's today and week.
+- **A compact layout.** It puts the project ahead of the model, [names the repository](#worktrees-and-other-repositories) rather than the folder, shows effort as the bare level, `high`, instead of `high effort`, folds the session, today, and the week into one [usage segment](#the-usage-template), `▕██████░░░░░░░░│ T 8 / 14  W 43  S 12`, and says when a limit [runs out early](#run-out-warnings). The `detailed` [preset](#presets) is closest to the Go line's today and week.
 - **Rearrangeable.** `line` and `usage` in `paceline.json` choose the segments, their order, and the usage text. The Go line's `countDirection`, and the `session`, `today`, and `week` toggles, don't apply to the band.
 - **Three segments of its own.** The [open-issue count](#open-issues) sits right after the project, and the [loop and batch](#loop-and-batch) segments sit after the others, before the duration. Only the mod draws them.
 - **No prompt-cache warning yet.** The mods API doesn't report when the prompt cache expires, so the `cache cold` segment never shows.
@@ -239,7 +249,7 @@ loop ▰▰▰ ✓ done             finished; hidden 30 minutes later
 
 Any agent can report a run, under any name. [orc-pack](https://github.com/rogadev/orc-pack) uses it too: `/orc` reports the tasks of each run, and `/orc-loop` reports its batch of issues (orc-pack 1.14.0 and later), so both show here as they work.
 
-The mod reads the same progress files as the Go paceline: `.git/paceline/progress-<session id>.json` for this session's run, or `.git/paceline/progress.json` for a writer outside Claude Code. Agents write them through the mod's own tools, which take the same names, arguments, and answers as `paceline-mcp`, the Go paceline's MCP server. Any other tool can write the file too; see [Progress file format](#progress-file-format).
+The mod reads the same progress files as the Go paceline: `.git/paceline/progress-<session id>.json` for this session's run, or `.git/paceline/progress.json` for a writer outside Claude Code. In a linked worktree, this session's run goes in the main `.git` folder, so the bar stays when Claude moves between worktrees; the mod also reads both files from the worktree's own git directory. Agents write them through the mod's own tools, which take the same names, arguments, and answers as `paceline-mcp`, the Go paceline's MCP server. Any other tool can write the file too; see [Progress file format](#progress-file-format).
 
 The mod serves these tools, each named `mcp__paceline__<name>`:
 
@@ -291,7 +301,7 @@ Text fields are at most 40 characters. paceline ignores a file that breaks any o
 
 Two segments the Go status line never had sit after the others, before the duration. Turn either off with `segments.loop` or `segments.batch`.
 
-**Loop** draws a run of [orc-pack](https://github.com/rogadev/orc-pack)'s `/orc-loop` from `<git dir>/orc-loop/state.json`: one cell per issue (green done, red blocked, dim skipped, cyan in flight, dim empty for the rest), then the phase.
+**Loop** draws a run of [orc-pack](https://github.com/rogadev/orc-pack)'s `/orc-loop` from `<git dir>/orc-loop/state.json` (in a linked worktree, the worktree's or the main folder's, whichever was written last): one cell per issue (green done, red blocked, dim skipped, cyan in flight, dim empty for the rest), then the phase.
 
 ```
 loop ▰▰▰▱▱ #44 2/5          building issue 44, two of five settled
@@ -333,7 +343,7 @@ A mod runs inside Claude Code with your permissions, so here is everything this 
 - **Reads** your session's usage figures, model, working folder, and settings through the mods API.
 - **Reads** `paceline.json` and `paceline-day.json` in your Claude config folder, and, in the repository you're working in, `.git/HEAD`, its branch and `origin/main` refs (and `packed-refs`), `.git/paceline/progress*.json`, `.git/orc-loop/state.json`, and, for the open-issue count, `.git/config`. In a repo that keeps a deep-review ledger, it also checks that `.claude/skills/deep-review/scripts/ledger.mjs` exists and reads `tmp/reviews/ledger.jsonl`.
 - **Reads** the environment variables `CLAUDE_CONFIG_DIR`, `USERPROFILE`, and `HOME`, only to find your Claude config folder, and `GIT_DIR` and `GIT_WORK_TREE`, only to skip the batch segment when either is set.
-- **Writes** `.git/paceline/progress-<session id>.json` (or `progress.json` when the session has no id), only when an agent calls one of the progress tools.
+- **Writes** `.git/paceline/progress-<session id>.json` in the main `.git` folder (or `progress.json` when the session has no id), only when an agent calls one of the progress tools.
 - **Writes** to its own plugin store: today's budget anchor, which hours of the last 14 days your usage went up in, for the forecast, and the last open-issue count of each GitHub repository you work in.
 - **Watches** tool calls and turns only to notice progress updates, the effort level, and issue actions, and answers calls to its own tools. It never changes, blocks, or approves any other tool call.
 - **Starts** `git merge-base`, `git log`, and `git rev-list` only for the batch segment: only in repos that keep a deep-review ledger, off `main`, with a 1.5-second timeout each, repository hooks off, and only when HEAD, `origin/main`, or the ledger changed. A call that times out or won't start is tried again a minute later. With `segments.batch` off, it starts no git. The reasoning is in [docs/notes.md](docs/notes.md#running-git-for-the-batch-segment).
