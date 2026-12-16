@@ -80,7 +80,7 @@ The bar leads the usage segment in the `compact` and `detailed` [presets](#prese
 - **Full cells** (cyan) are the budget you have left; **drained cells** (`░`) are what you've spent.
 - **A budget above the even share** starts with full cells past the marker and a green `+6 saved` tag. You spend that surplus first, so the bar shortens and the tag shrinks.
 - **A budget below the even share**, after overspending earlier in the week, shows the missing part as a faint red stretch (`▒`) before the marker.
-- **Past the budget**, the numbers turn red, the full cells turn red and count the overage, and `→ 11 tmrw` shows what tomorrow's budget drops to. On the last day, `out ~4pm` shows when the week runs out at today's pace instead.
+- **Past the budget**, the numbers turn red, the full cells turn red and count the overage, and `→ 11 tmrw` shows what tomorrow's budget drops to. On the last day with no forecast (`"limits": "both"`), `out ~4pm` shows when the week runs out at today's pace instead.
 - A bar longer than 28 cells scales down to fit, marker included.
 
 **Project colors** come from a hash of the repository's folder name (or the folder's, outside a repository), mapped to one of 12 evenly spaced hues in the OKLCH color space, so every color is equally bright. A project keeps its color everywhere, including its subfolders, and it's the same color the Go paceline gives it.
@@ -121,7 +121,7 @@ The underlines and arrows in the image point at the part of the line each state 
 
 Your session and weekly limits are separate, and usually neither is close to stopping you. paceline forecasts both and warns you only when one is on track to run out:
 
-- **A limit that runs out before it resets says when**, at the end of the usage figures. For the week, that's `out ~Tue`, in yellow, while it's more than a day away, then the time, `out ~9pm`, in red, within a day. For the session, it's the time, `out ~3:45pm`, always in red. The `~` marks an estimate. If both are forecast to run out, only the sooner one shows. On the week's last day with no forecast warning, it's when the week runs out at today's pace.
+- **A limit that runs out before it resets says when**, at the end of the usage figures. For the week, that's `out ~Tue`, in yellow, while it's more than a day away, then the time, `out ~9pm`, in red, within a day. For the session, it's the time, `out ~3:45pm`, always in red. The `~` marks an estimate. If both are forecast to run out, only the sooner one shows. When the forecast says nothing runs out, no warning shows. Only with no forecast at all (`"limits": "both"`) does the week's last day show when the week runs out at today's pace.
 - **On the week's last day, the out time is colored by how late it falls**: red before 5 p.m., yellow from 5 p.m. to 8 p.m., and green from 8 p.m., when the week is used up in the evening as planned. This applies to today's `out ~4pm` and to the week's warning when it lands on the week's last day. On earlier days the week's time stays red, and the Go paceline always shows today's in red.
 - **The time rounds down**, to the hour for the week and to the quarter hour for the session, so it never promises more time than the forecast gives. If rounding down would give a time that's already past, the exact minute shows instead.
 - **Otherwise, nothing shows.** A limit that lasts until it resets adds nothing to the line.

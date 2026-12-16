@@ -188,6 +188,7 @@ export function renderLive(
           week: payload.rateLimits?.sevenDay,
           activity: state.activity,
           weekAtDayStart: state.snapshot?.usedAtStart,
+          dayStartedAt: state.snapshot?.startedAt,
           previous: state.previous,
         })
       : null

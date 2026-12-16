@@ -545,17 +545,18 @@ function usage(p: Payload, ctx: RenderContext, r: Budget | null, pick: LimitPick
   return renderTemplate(ctx.config.usageNodes, name => values[name]())
 }
 
-// When usage runs out, if before it resets: the forecast's pick, or else, on
-// the week's last day, today's pace.
+// When usage runs out, if before it resets. The forecast's answer stands, even
+// when it is that nothing runs out; only with no forecast does today's pace
+// answer, on the week's last day.
 function outTime(
   p: Payload,
   ctx: RenderContext,
   r: Budget | null,
   pick: LimitPick | undefined,
 ): { span: Span; atMs: number } | null {
-  if (pick?.outAt !== undefined) {
+  if (pick) {
     const s = runOut(pick, pick.show, ctx, p.rateLimits?.sevenDay?.resetsAt)
-    if (s) return { span: s, atMs: pick.outAt * 1000 }
+    return s && pick.outAt !== undefined ? { span: s, atMs: pick.outAt * 1000 } : null
   }
   if (r && r.runsOutAt > 0) {
     return { span: span('out ~' + clockAt(ctx, r.runsOutAt), lastDayTone(r.runsOutAt, ctx.zone)), atMs: r.runsOutAt * 1000 }

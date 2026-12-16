@@ -245,13 +245,14 @@ describe('compact layout', () => {
       const ahead = sec(outAt) - lastNoon / 1000
       return 80 + (20 * 43200) / (43200 + ahead)
     }
-    const todayOut = (outAt: string, compactLayout = true) => {
+    const todayOut = (outAt: string, compactLayout = true, limits?: LimitPick) => {
       const line = render(payload({ week: usedFor(outAt) }), {
         nowMs: lastNoon,
         zone: 'utc',
         config: defaultConfig(),
         readSnapshot: () => lastDaySnapshot,
         compact: compactLayout,
+        limits,
       })
       return outOf(line)
     }
@@ -261,6 +262,11 @@ describe('compact layout', () => {
       expect(todayOut('2026-10-08T17:00:00Z')).toEqual({ text: 'out ~5pm', tone: 'yellow' })
       expect(todayOut('2026-10-08T19:59:00Z')).toEqual({ text: 'out ~7:59pm', tone: 'yellow' })
       expect(todayOut('2026-10-08T20:00:00Z')).toEqual({ text: 'out ~8pm', tone: 'green' })
+    })
+
+    test("a forecast that nothing runs out overrides today's pace", () => {
+      expect(todayOut('2026-10-08T16:59:00Z', true, { show: 'week' })).toBeUndefined()
+      expect(todayOut('2026-10-08T16:59:00Z', true, { show: 'session' })).toBeUndefined()
     })
 
     test("the Go layout keeps today's out time red", () => {

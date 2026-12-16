@@ -245,6 +245,24 @@ describe('forecastLimits', () => {
     expect(pick?.outAt).toBeGreaterThan(sec('2026-10-08T12:00:00Z'))
   })
 
+  test('the hours before the day snapshot do not count as missed', () => {
+    const now = at('2026-10-07T14:00:00Z')
+    // Asleep until 9am: readings from 8am on, the day's anchor taken at 9am.
+    const seen = 0b111_1111 << 8
+    const trace = (dayStartedAt?: number) =>
+      explainForecast({
+        nowMs: now,
+        zone: 'utc',
+        week: { usedPercentage: 95, resetsAt: sec('2026-10-08T00:00:00Z') },
+        activity: { days: { '20261007': { seen, active: seen } } },
+        weekAtDayStart: 81,
+        dayStartedAt,
+      })!.trace.week
+    expect(trace(sec('2026-10-07T09:00:00Z')).spentToday).toBe(14)
+    // With no start time the whole day since midnight counts.
+    expect(trace().spentToday).toBe(7)
+  })
+
   test('the trace names the week rate source and agrees with the pick', () => {
     const now = at('2026-10-07T12:00:00Z')
     const input = {

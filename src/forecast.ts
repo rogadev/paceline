@@ -283,7 +283,7 @@ export type ForecastTrace = {
     rate: number
     /** Points spent today after scaling to the hours the mod saw, if the day snapshot is known. */
     spentToday?: number
-    /** Share of today's elapsed hours the mod has readings for, 0 to 1. */
+    /** Share of the hours since the day snapshot that the mod has readings for, 0 to 1. */
     coverage: number
     todayActiveHours: number
     weekActiveHours: number
@@ -326,6 +326,8 @@ export type ForecastInput = {
   activity: Activity | null
   /** Weekly usage at the start of today, from the day snapshot, if known. */
   weekAtDayStart?: number
+  /** When `weekAtDayStart` was read, in epoch seconds; local midnight if unknown. */
+  dayStartedAt?: number
   /** The previous pick, so a near tie doesn't flip the line back and forth. */
   previous?: LimitPick['show']
 }
@@ -362,11 +364,15 @@ export function explainForecast(input: ForecastInput): { pick: LimitPick; trace:
   const weekUsed = w.usedPercentage!
   const todayStart = startOfDay(nowMs, zone)
   const todayActive = activeHoursBetween(activity, todayStart, nowMs, zone)
-  // The day snapshot counts everything spent today, but the active hours only
-  // cover the time the mod was running. Scale the points to that coverage so a
-  // fresh install doesn't divide a whole day's use by an hour or two.
-  const seenToday = countBits(activity?.days[dateKey(nowMs, zone)]?.seen ?? 0)
-  const coverage = Math.min(1, seenToday / Math.max((nowMs - todayStart) / HOUR, 1))
+  // The day snapshot counts everything spent since it was read, but the active
+  // hours only cover the time the mod was running. Scale the points to the share
+  // of that stretch the mod saw, so a fresh install doesn't divide a whole day's
+  // use by an hour or two. Hours before the snapshot, such as a night asleep,
+  // hold none of those points and don't count as missed.
+  const startedMs = (input.dayStartedAt ?? 0) * 1000
+  const fromHour = startedMs >= todayStart && startedMs <= nowMs ? hourOf(startedMs, zone) : 0
+  const seenSince = countBits((activity?.days[dateKey(nowMs, zone)]?.seen ?? 0) >>> fromHour)
+  const coverage = Math.min(1, seenSince / Math.max((nowMs - todayStart) / HOUR - fromHour, 1))
   const spentToday =
     input.weekAtDayStart === undefined ? undefined : (weekUsed - input.weekAtDayStart) * coverage
   const weekActive = activeHoursBetween(activity, Math.max(weekStart, nowMs - WEEK_MS), nowMs, zone)
