@@ -413,6 +413,20 @@ describe('compact layout', () => {
     )
   })
 
+  test('a stage named like its step shows once, except in the Go layout', () => {
+    const run: Run = {
+      name: 'orc',
+      phase: 'running',
+      label: '',
+      steps: [{ id: 'plan', label: 'plan', status: 'active', weight: 0, stages: ['Plan'], stage: 'Plan' }],
+      updatedAtMs: NOW,
+    }
+    const inputs: Partial<RenderContext> = { progress: () => run }
+    expect(text(compact({}, defaultConfig(), undefined, inputs))).toContain(' plan 0%')
+    expect(text(compact({}, defaultConfig(), undefined, inputs))).not.toContain('plan Plan')
+    expect(text(compact({}, defaultConfig(), undefined, { ...inputs, compact: false }))).toContain('plan Plan 0%')
+  })
+
   describe('loop and batch', () => {
     const loopFile: LoopFile = {
       state: decodeLoopState(

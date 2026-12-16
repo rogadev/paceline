@@ -599,7 +599,7 @@ function progress(p: Payload, ctx: RenderContext): Segment | null {
   const dir = workDir(p)
   if (dir === '' || !ctx.progress) return null
   const run = ctx.progress(dir)
-  return run ? progressSegment(run, ctx.nowMs) : null
+  return run ? progressSegment(run, ctx) : null
 }
 
 function loop(ctx: RenderContext): Segment | null {
@@ -627,13 +627,14 @@ function elapsed(p: Payload): Segment | null {
  * Draws a run as "name cells status": one cell per step, colored by its
  * status, then the active step and how far the run has come.
  */
-function progressSegment(r: Run, nowMs: number): Segment | null {
+function progressSegment(r: Run, ctx: RenderContext): Segment | null {
+  const { nowMs } = ctx
   if (!isVisible(r, nowMs)) return null
   const parts: Span[][] = [[span(clean(r.name, 16))], cells(r)]
   if (r.phase === 'halted') parts.push([span('halted', 'red')])
   else if (r.phase === 'done') parts.push([span(CHECK_MARK + ' done', 'green')])
   else {
-    const status = [span(progressStatus(r))]
+    const status = [span(progressStatus(r, ctx.compact === true))]
     if (isPaused(r, nowMs)) status.push(span(' (paused)', 'dim'))
     parts.push(status)
   }
@@ -677,14 +678,18 @@ function cells(r: Run): Span[] {
 
 // The writer's label, or the active step and its stage. A planned run adds
 // its weighted percentage, which moves within a step; any other run counts
-// settled steps instead, unless the writer set a label of its own.
-function progressStatus(r: Run): string {
+// settled steps instead, unless the writer set a label of its own. The compact
+// layout names a stage called the same as its step only once.
+function progressStatus(r: Run, compact: boolean): string {
   let text = clean(r.label, 24)
   if (text === '') {
     const i = activeIndex(r)
     if (i >= 0) {
       const step = r.steps[i]
-      text = (clean(step.label, 24) + ' ' + clean(step.stage, 16)).trim()
+      const name = clean(step.label, 24)
+      const stage = clean(step.stage, 16)
+      const repeated = compact && name.toLowerCase() === stage.toLowerCase()
+      text = (repeated ? name : name + ' ' + stage).trim()
     }
   }
   // Never claim 100% while work remains.
